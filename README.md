@@ -1,7 +1,7 @@
 <p align="center"><img src="build/icon.png" width="96" alt="maincut"></p>
 
 <h1 align="center">maincut</h1>
-<p align="center">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho.</p>
+<p align="center">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho. Focado em equipes de jornalismo e conteúdo de noticiário.</p>
 <p align="center">Por: João Pedro Amorim e Claude</p>
 
 ## O que já faz
