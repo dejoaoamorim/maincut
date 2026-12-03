@@ -13,5 +13,7 @@ const dest = path.join(__dirname, '..', 'models', 'spleeter');
 if (fs.existsSync(path.join(dest, 'vocals.fp16.onnx'))) { console.log('Modelo já está em', dest); process.exit(0); }
 fs.mkdirSync(dest, { recursive: true });
 console.log('Baixando o modelo de separação de voz…');
-execSync(`curl -sSL "${URL}" | tar xjf - -C "${dest}" --strip-components=1`, { stdio: 'inherit', shell: process.platform === 'win32' ? 'bash' : '/bin/sh' });
+// caminho relativo: no Windows o tar entende "D:" como um servidor remoto
+const root = path.join(__dirname, '..');
+execSync(`curl -sSL "${URL}" | tar xjf - -C models/spleeter --strip-components=1`, { stdio: 'inherit', cwd: root, shell: process.platform === 'win32' ? 'bash' : '/bin/sh' });
 console.log('Pronto:', fs.readdirSync(dest).join(', '));
