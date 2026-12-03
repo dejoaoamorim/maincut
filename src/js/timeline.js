@@ -56,6 +56,7 @@
     if ((clip.speed || 1) !== 1) badges.push(`${clip.speed}x`);
     const nl = clip.audio && MCEngine.noiseLevel(clip.audio);
     if (nl && media && media.hasAudio && !clip.audio.muted) badges.push('ruído ' + nl);
+    if (clip.audio && clip.audio.voice && media && media.hasAudio && !clip.audio.muted) badges.push(clip.audio.voice === 'remove' ? 'sem voz' : 'só voz');
     if (clip.audio && (clip.audio.pitch || clip.audio.reverse || (clip.audio.eq && (clip.audio.eq.bass || clip.audio.eq.mid || clip.audio.eq.treble))) && media && media.hasAudio && !clip.audio.muted) badges.push('som');
     if (window.MCFX && MCFX.hasEffects(clip.adjust)) badges.push(clip.adjust.filter && MCEffects.FILTERS[clip.adjust.filter] ? MCEffects.FILTERS[clip.adjust.filter].name : 'efeitos');
     if (clip.areas && clip.areas.length) badges.push('áreas');

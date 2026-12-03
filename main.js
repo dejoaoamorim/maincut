@@ -162,8 +162,21 @@ ipcMain.handle('export:run', async (_e, payload) => {
       textFiles[id] = f;
     }
   }
+  // voz removida/isolada: garante a separação (fica em cache) antes de montar a exportação
+  const stems = {};
+  const needSep = project.clips.filter((c) => c.audio && (c.audio.voice === 'remove' || c.audio.voice === 'isolate') && !c.audio.muted);
+  for (const c of needSep) {
+    const m = project.media.find((x) => x.id === c.mediaId);
+    if (!m || stems[m.id]) continue;
+    try {
+      stems[m.id] = await ff.separate(m.path, m.duration, (p) => { if (win) win.webContents.send('export:stage', { label: `Separando voz e música de ${m.name}…`, p }); });
+    } catch (err) {
+      fs.rm(jobDir, { recursive: true, force: true }, () => {});
+      return { error: err.message, details: '' };
+    }
+  }
   const filterFile = path.join(jobDir, 'filter.txt');
-  const built = buildExport(project, { ...opts, textFiles, filterFile });
+  const built = buildExport(project, { ...opts, textFiles, filterFile, stems });
   fs.writeFileSync(filterFile, built.filter, 'utf8');
   const started = Date.now();
   currentExport = ff.runWithProgress(built.args, built.total, (p) => {
@@ -195,11 +208,14 @@ ipcMain.handle('audio:extract', async (_e, { file, inPoint, length, baseName }) 
 });
 
 ipcMain.handle('audio:denoise-preview', (_e, file, level) => ff.denoisePreview(file, level));
-ipcMain.handle('audio:processed', (_e, file, settings) => {
+ipcMain.handle('audio:processed', (_e, file, settings, duration) => {
   // só os campos de efeito de som; o motor monta os filtros
   const s = settings || {};
-  return ff.processedAudio(file, { noise: s.noise || '', denoise: s.denoise || 0, eq: s.eq || {}, pitch: Number(s.pitch) || 0, reverse: !!s.reverse });
+  const voice = s.voice === 'remove' || s.voice === 'isolate' ? s.voice : '';
+  return ff.processedAudio(file, { noise: s.noise || '', denoise: s.denoise || 0, eq: s.eq || {}, pitch: Number(s.pitch) || 0, reverse: !!s.reverse, voice },
+    duration, (p) => { if (win) win.webContents.send('separate:progress', { file, p }); });
 });
+ipcMain.handle('ai:available', () => !!ff.modelDir());
 
 // ---------- modelos de GC ----------
 const templatesDir = () => { const d = path.join(app.getPath('userData'), 'modelos'); fs.mkdirSync(d, { recursive: true }); return d; };

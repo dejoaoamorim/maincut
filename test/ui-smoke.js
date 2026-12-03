@@ -88,6 +88,9 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(() => { const v = MC.selectedClips()[0]; MC.edit(() => { v.audio.pitch = 3; }); })()`);
       await wait(3500);
       await shot('10-audio.png');
+      await js(`document.querySelector('[data-act="voice:remove"]').click()`);
+      await wait(4000);
+      await shot('10b-voz.png');
       const fxState = await js(`MC.audioFxState(MC.selectedClips()[0])`);
       console.log('prévia com efeitos de som:', fxState);
       if (fxState !== 'ready') errors.push('efeitos de som da prévia não ficaram prontos: ' + fxState);

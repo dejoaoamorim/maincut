@@ -270,7 +270,14 @@ function buildExport(project, opts) {
     if (!m || !m.hasAudio) continue;
     const au = clip.audio || {};
     if (au.muted || au.volume === 0) continue;
-    const idx = addInput(clip);
+    // voz removida ou isolada: o som vem do áudio separado pela IA (mesma duração do original)
+    const stem = (au.voice === 'remove' || au.voice === 'isolate') && opts.stems && opts.stems[clip.mediaId];
+    let idx;
+    if (stem) {
+      idx = inputs.length;
+      const srcLen = clip.length * (clip.speed || 1);
+      inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', au.voice === 'remove' ? stem.music : stem.voice]);
+    } else idx = addInput(clip);
     const chain = ['asetpts=PTS-STARTPTS', 'aformat=sample_rates=48000:channel_layouts=stereo'];
     // o trecho exato do arquivo, depois os efeitos que mudam o som (os mesmos do arquivo da prévia),
     // e só então a velocidade

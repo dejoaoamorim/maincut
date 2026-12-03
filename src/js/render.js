@@ -86,8 +86,9 @@
     const a = clip.audio || {};
     const level = E.noiseLevel(a);
     const eq = a.eq || {};
-    const fx = { noise: level || '', eq: { bass: eq.bass || 0, mid: eq.mid || 0, treble: eq.treble || 0 }, pitch: a.pitch || 0, reverse: !!a.reverse };
-    const any = fx.noise || fx.eq.bass || fx.eq.mid || fx.eq.treble || fx.pitch || fx.reverse;
+    const voice = a.voice === 'remove' || a.voice === 'isolate' ? a.voice : '';
+    const fx = { noise: level || '', eq: { bass: eq.bass || 0, mid: eq.mid || 0, treble: eq.treble || 0 }, pitch: a.pitch || 0, reverse: !!a.reverse, voice };
+    const any = fx.noise || fx.eq.bass || fx.eq.mid || fx.eq.treble || fx.pitch || fx.reverse || fx.voice;
     return any ? fx : null;
   }
   MC.soundFx = soundFx;
@@ -99,6 +100,9 @@
     const e = clean.get(media.path + '|' + JSON.stringify(fx));
     return e ? e.state : 'loading';
   };
+  // progresso da separação de voz (por arquivo)
+  MC.sepProgress = {};
+  window.mc.on('separate:progress', ({ file, p }) => { MC.sepProgress[file] = p; MC.emit('cleanaudio'); });
   function processedFileFor(media, fx) {
     const key = media.path + '|' + JSON.stringify(fx);
     let e = clean.get(key);
@@ -106,7 +110,7 @@
       e = { state: 'loading', file: null };
       clean.set(key, e);
       MC.emit('cleanaudio');
-      window.mc.processedAudio(media.path, fx)
+      window.mc.processedAudio(media.path, fx, media.duration)
         .then((file) => { e.state = 'ready'; e.file = file; })
         .catch(() => { e.state = 'error'; })
         .finally(() => { MC.emit('cleanaudio'); needsDraw = true; });

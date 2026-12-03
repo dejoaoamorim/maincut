@@ -11,6 +11,9 @@
 - **Fundo verde (chroma key)** com conta-gotas para escolher a cor.
 - **Áreas:** desfocar parte do vídeo (rosto, placa) e **remover logotipo**, posicionando o retângulo direto na prévia.
 - **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído em três níveis (Leve, Moderado, Intenso)**, **equalizador** com predefinições (voz clara, rádio, telefone…), **tom** (mais grave ou mais agudo, sem mudar a velocidade) e **inverter áudio**. A prévia já toca o som com todos esses efeitos, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
+- **Voz com IA (offline):** **remover a voz** (deixa só a música) ou **isolar a voz** (tira a música e os sons de fundo), com o modelo Spleeter rodando no próprio computador.
+- **Grupos e modelos de GC:** junte textos, formas e imagens com `Ctrl+G`, edite as camadas, anime a entrada e a saída (surgir, deslizar, zoom, pular, revelar, digitação) e salve como modelo com **campos editáveis**. A biblioteca já vem com 6 GCs prontos (tarja de nome e cargo, chamada urgente, local e data, ao vivo, créditos, redes sociais) e importa e exporta pacotes `.gcpack` para os colegas.
+- **Formas, adesivos e GIFs animados** (com transparência).
 - **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo. Para posicionar, é só arrastar na prévia.
 - **Tela:** 16:9, 9:16, 1:1, 4:5, 4:3 ou o formato original do vídeo, além de cor de fundo e desfoque de fundo.
 - **Exportar** com predefinições de um clique (Reels/TikTok, YouTube, Instagram, WhatsApp) em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
@@ -26,6 +29,7 @@
 | `S` | Dividir no cursor |
 | `Delete` | Excluir |
 | `Ctrl+D` | Duplicar |
+| `Ctrl+G` / `Ctrl+Shift+G` | Agrupar / desagrupar |
 | `Ctrl+Z` / `Ctrl+Y` | Desfazer / refazer |
 | `←` `→` | Quadro a quadro (`Shift` pula 1 s) |
 | `Ctrl+roda do mouse` | Zoom da timeline |
@@ -40,6 +44,7 @@ Para rodar no próprio computador:
 
 ```bash
 npm install
+npm run models     # baixa o modelo de separação de voz (~38 MB)
 npm start          # abre o app
 npm test           # testa o motor de exportação
 npm run dist       # gera o instalador em dist/ (no Windows)
@@ -51,6 +56,8 @@ npm run dist       # gera o instalador em dist/ (no Windows)
 - **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
 - `engine/effects.js` guarda a matemática dos efeitos. A prévia usa essas contas num shader WebGL (`src/js/fxgl.js`) e a exportação, nos filtros do FFmpeg.
 - `engine/exportBuilder.js` transforma o projeto em um `filter_complex` do FFmpeg. As mesmas contas de posição e tamanho são usadas na prévia (`src/js/render.js`). Por isso o que aparece na tela é o que sai no arquivo.
+- Textos, formas e GCs (`src/js/graphics.js`) são desenhados pelo próprio app; os animados entram na exportação quadro a quadro, idênticos à prévia.
+- A separação de voz usa o modelo **Spleeter 2 stems** (Deezer, licença MIT) convertido para ONNX pelo projeto **sherpa-onnx** (Apache-2.0), rodando num processo à parte (`engine/separate-worker.js`).
 - Os textos são desenhados pelo próprio app e entram na exportação como imagens transparentes, então a fonte sai idêntica à da prévia.
 
 ```

@@ -161,9 +161,23 @@
     return `<div class="row"><div class="btn-group">${NOISE.map(([k, l]) => `<button data-act="noise:${k}" class="${level === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
       <p class="hint">Remove chiado, zumbido, vento e barulho de fundo. Leve preserva mais o ambiente; Intenso limpa mais, bom para voz.</p>`;
   }
+  let aiOk = null;
+  window.mc.aiAvailable().then((v) => { aiOk = v; });
+  function voiceSection(c) {
+    const v = c.audio.voice || '';
+    return `<div class="section"><h4>Voz (IA)</h4><div class="row"><div class="btn-group">
+        ${[['', 'Original'], ['remove', 'Remover voz'], ['isolate', 'Só a voz']].map(([k, l]) => `<button data-act="voice:${k}" class="${v === k ? 'active' : ''}" ${aiOk === false && k ? 'disabled' : ''}>${l}</button>`).join('')}
+      </div></div>
+      <p class="hint">${aiOk === false ? 'O modelo de IA não está nesta instalação.' : 'Remover voz deixa só a música (bom para karaokê ou trilha de fundo). Só a voz tira a música e os sons de fundo. Roda no computador, sem internet: na primeira vez leva cerca de 1 minuto para cada 10 minutos de áudio.'}</p></div>`;
+  }
   function soundStatus(c) {
     if (c.audio.muted || !MC.soundFx(c)) return '';
     const st = MC.audioFxState(c);
+    const media = MC.mediaById(c.mediaId);
+    const sp = media && MC.sepProgress && MC.sepProgress[media.path];
+    if (st !== 'ready' && st !== 'error' && c.audio.voice && sp != null && sp < 1) {
+      return `<div class="section sound-status"><p class="hint" style="margin:0"><span style="color:#ffd33d">●</span> Separando voz e música com IA… ${Math.round(sp * 100)}%</p><div class="progress" style="margin:8px 0 0"><div style="width:${(sp * 100).toFixed(0)}%"></div></div></div>`;
+    }
     const msg = st === 'ready' ? '<span style="color:var(--ok)">●</span> A prévia já toca com os efeitos de som.'
       : st === 'error' ? 'Não foi possível preparar a prévia dos efeitos de som. A exportação aplica normalmente.'
       : '<span style="color:#ffd33d">●</span> Preparando o som com efeitos para a prévia… Enquanto isso, você ouve o original.';
@@ -188,6 +202,7 @@
     const isVideo = c.type === 'video';
     return `${soundStatus(c)}<div class="section"><h4>Volume</h4>${sw('muted', 'Silenciar', c.audio.muted)}${slider('volume', 'Volume', c)}</div>
       <div class="section"><h4>Fades</h4>${slider('fadeIn', 'Entrada', c)}${slider('fadeOut', 'Saída', c)}</div>
+      ${voiceSection(c)}
       <div class="section"><h4>Redução de ruído</h4>${noiseButtons(c)}</div>
       ${eqSection(c)}
       <div class="section"><h4>Separar áudio</h4>
@@ -594,6 +609,7 @@
       }
       case 'speed': setSpeed(c, Number(arg)); break;
       case 'noise': MC.edit(() => { c.audio.noise = arg || ''; delete c.audio.denoise; }); break;
+      case 'voice': MC.edit(() => { c.audio.voice = arg || ''; }); break;
       case 'bold': MC.edit(() => { c.text.bold = !c.text.bold; }); break;
       case 'italic': MC.edit(() => { c.text.italic = !c.text.italic; }); break;
       case 'align': MC.edit(() => { c.text.align = arg; }); break;

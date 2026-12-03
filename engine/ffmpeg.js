@@ -139,12 +139,18 @@ function runWithProgress(args, total, onProgress) {
  * Fica em cache; pedidos iguais aguardam o mesmo processo.
  */
 const audioJobs = new Map();
-function processedAudio(file, settings) {
+async function processedAudio(file, settings, duration, onProgress) {
   const { noiseFilters, noiseLevel } = require('./exportBuilder');
   const { audioFilters } = require('./effects');
   const level = noiseLevel(settings);
   const filters = audioFilters(settings, level ? noiseFilters(level) : []);
-  if (!filters.length) return Promise.reject(new Error('sem efeitos'));
+  const voice = settings.voice === 'remove' || settings.voice === 'isolate' ? settings.voice : '';
+  if (!filters.length && !voice) throw new Error('sem efeitos');
+  if (voice) {
+    const st = await separate(file, duration, onProgress);
+    file = voice === 'remove' ? st.music : st.voice;
+    if (!filters.length) return file; // só a separação
+  }
   const out = path.join(WORK_DIR, hashName(file, 'fx-' + filters.join(',') + '-v3') + '.m4a');
   if (fs.existsSync(out)) return Promise.resolve(out);
   if (audioJobs.has(out)) return audioJobs.get(out);
@@ -173,6 +179,59 @@ async function gifToVideo(file) {
   return out;
 }
 
+// ---------- separação de voz e música (IA) ----------
+function modelDir() {
+  const cands = [
+    process.env.MAINCUT_MODELS,
+    process.resourcesPath && path.join(process.resourcesPath, 'models', 'spleeter'),
+    path.join(__dirname, '..', 'models', 'spleeter'),
+  ].filter(Boolean);
+  return cands.find((d) => fs.existsSync(path.join(d, 'vocals.fp16.onnx'))) || null;
+}
+const sepJobs = new Map();
+/**
+ * Separa voz e música do arquivo (uma vez; fica em cache).
+ * Resolve { voice, music } com os caminhos dos dois áudios.
+ */
+function separate(file, duration, onProgress) {
+  const base = path.join(WORK_DIR, hashName(file, 'sep-v1'));
+  const voice = base + '-voz.m4a', music = base + '-musica.m4a';
+  if (fs.existsSync(voice) && fs.existsSync(music)) return Promise.resolve({ voice, music });
+  if (sepJobs.has(base)) {
+    const j = sepJobs.get(base);
+    if (onProgress) j.listeners.push(onProgress);
+    return j.promise;
+  }
+  const dir = modelDir();
+  if (!dir) return Promise.reject(new Error('Modelo de separação de voz não encontrado na instalação.'));
+  const listeners = onProgress ? [onProgress] : [];
+  const { fork } = require('child_process');
+  const promise = new Promise((resolve, reject) => {
+    const child = fork(path.join(__dirname, 'separate-worker.js'), [file, voice, music, dir, FFMPEG], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', MAINCUT_DURATION: String(duration || 0) },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    let err = '';
+    child.stderr.on('data', (d) => { err += d.toString(); });
+    child.on('message', (m) => {
+      if (m.type === 'progress') listeners.forEach((f) => f(m.p));
+      if (m.type === 'error') err += m.message;
+    });
+    child.on('exit', (code) => {
+      sepJobs.delete(base);
+      if (code === 0 && fs.existsSync(voice)) { listeners.forEach((f) => f(1)); resolve({ voice, music }); }
+      else reject(new Error('A separação de voz falhou. ' + err.split('\n').slice(-3).join(' ')));
+    });
+  });
+  sepJobs.set(base, { promise, listeners });
+  return promise;
+}
+const separationReady = (file) => {
+  const base = path.join(WORK_DIR, hashName(file, 'sep-v1'));
+  return fs.existsSync(base + '-voz.m4a') && fs.existsSync(base + '-musica.m4a');
+};
+
 /** Salva só o áudio de um trecho de arquivo (MP3 ou WAV). */
 async function extractAudio(file, inPoint, length, out, format) {
   const codec = format === 'wav' ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'libmp3lame', '-q:a', '2'];
@@ -180,4 +239,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo };
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };

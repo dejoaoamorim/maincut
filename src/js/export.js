@@ -119,7 +119,15 @@
       <div class="export-info"><span id="expPct">0%</span><span id="expEta">calculando…</span></div></div>
       <footer><button class="secondary" data-x="cancel">Cancelar</button></footer></div>`;
     const t0 = performance.now();
+    const offStage = window.mc.on('export:stage', ({ label, p }) => {
+      const h = root.querySelector('.modal header');
+      if (h) h.textContent = p >= 1 ? 'Exportando…' : label;
+      const bar = document.getElementById('expBar');
+      if (bar && p < 1) { bar.style.width = (p * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(p * 100) + '%'; }
+    });
     const off = window.mc.on('export:progress', (pr) => {
+      const hh = root.querySelector('.modal header');
+      if (hh && hh.textContent !== 'Exportando…') hh.textContent = 'Exportando…';
       const bar = document.getElementById('expBar');
       if (!bar) return;
       bar.style.width = (pr * 100).toFixed(1) + '%';
@@ -133,6 +141,7 @@
       textImages,
     });
     off();
+    offStage();
     if (res.error && !res.cancelled && encoder !== 'libx264' && opt.format !== 'webm') {
       // placa de vídeo falhou: tenta de novo pelo processador
       MC.toast('A placa de vídeo falhou; exportando pelo processador…', 3500);

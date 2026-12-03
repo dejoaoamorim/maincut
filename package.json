@@ -1,7 +1,7 @@
 {
   "name": "maincut",
   "productName": "maincut",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "maincut — editor de vídeo rápido e intuitivo para Windows",
   "main": "main.js",
   "author": "João Amorim",
@@ -11,11 +11,13 @@
     "start": "electron .",
     "test": "node test/export.test.js",
     "dist": "electron-builder --win nsis --x64",
-    "dist:dir": "electron-builder --win dir --x64"
+    "dist:dir": "electron-builder --win dir --x64",
+    "models": "node scripts/get-models.js"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
-    "ffprobe-static": "^3.1.0"
+    "ffprobe-static": "^3.1.0",
+    "sherpa-onnx-node": "^2.0.3"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -41,7 +43,8 @@
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
-      "node_modules/ffprobe-static/**"
+      "node_modules/ffprobe-static/**",
+      "node_modules/sherpa-onnx-*/**"
     ],
     "fileAssociations": [
       {
@@ -68,6 +71,15 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "language": "1046"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "models/spleeter",
+        "to": "models/spleeter",
+        "filter": [
+          "*.onnx"
+        ]
+      }
+    ]
   }
 }

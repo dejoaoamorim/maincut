@@ -27,6 +27,10 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Baixar modelo de IA (separação de voz)
+        shell: bash
+        run: npm run models
+
       - name: Testar motor de exportação
         run: npm test
 

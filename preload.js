@@ -20,7 +20,8 @@ contextBridge.exposeInMainWorld('mc', {
   cancelExport: () => invoke('export:cancel'),
   extractAudio: (args) => invoke('audio:extract', args),
   denoisePreview: (file, level) => invoke('audio:denoise-preview', file, level),
-  processedAudio: (file, settings) => invoke('audio:processed', file, settings),
+  processedAudio: (file, settings, duration) => invoke('audio:processed', file, settings, duration),
+  aiAvailable: () => invoke('ai:available'),
   showInFolder: (file) => invoke('shell:show', file),
   templatesList: () => invoke('templates:list'),
   templatesSave: (tpl) => invoke('templates:save', tpl),
@@ -33,7 +34,7 @@ contextBridge.exposeInMainWorld('mc', {
   confirm: (opts) => invoke('dialog:confirm', opts),
   pathForFile: (file) => webUtils.getPathForFile(file),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'app:before-close', 'project:open-path'];
+    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);

@@ -131,6 +131,27 @@ async function main() {
   assert.strictEqual(noiseLevel({ denoise: 50 }), 'moderado');
   assert.strictEqual(noiseLevel({ noise: '' }), null);
 
+  // separação de voz com IA (quando o modelo está presente)
+  if (ff.modelDir()) {
+    const t0 = Date.now();
+    let lastP = 0;
+    const st = await ff.separate(F('a.mp4'), 6, (p) => { lastP = p; });
+    const vi = await ff.probe(st.voice), mi = await ff.probe(st.music);
+    console.log(`separação de voz: voz ${vi.duration.toFixed(2)}s, música ${mi.duration.toFixed(2)}s em ${Date.now() - t0} ms (progresso ${lastP})`);
+    assert(Math.abs(vi.duration - 6) < 0.3 && Math.abs(mi.duration - 6) < 0.3, 'duração dos áudios separados');
+    // exportação com "remover voz"
+    const pv = JSON.parse(JSON.stringify(project));
+    pv.clips.find((c) => c.id === 'c1').audio.voice = 'remove';
+    const out = F('voz.mp4');
+    const b = buildExport(pv, { W, H, fps: 30, format: 'mp4', encoder: 'libx264', output: out, filterFile: F('f-voz.txt'), textFiles: { c4: F('text.png'), c7: { pattern: F('seq/f%05d.png'), frames: 30 } }, stems: { m1: st } });
+    fs.writeFileSync(F('f-voz.txt'), b.filter);
+    await ff.runWithProgress(b.args, b.total, () => {}).done;
+    console.log('exportação com voz removida: ok');
+    // prévia: só a voz
+    const pre = await ff.processedAudio(F('a.mp4'), { voice: 'isolate', pitch: 2 }, 6);
+    assert(fs.existsSync(pre));
+  } else console.log('(modelo de IA ausente: teste de separação pulado — rode npm run models)');
+
   const encoders = await ff.detectEncoders();
   console.log('codificadores disponíveis:', encoders.join(', '));
   console.log('OK — arquivos em', dir);
