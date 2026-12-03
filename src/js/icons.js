@@ -36,6 +36,8 @@ window.MC_ICONS = {
   rotateL: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   rotateR: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  pipette: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"/>',
+  wand: '<path d="m15 4 1.5 1.5M4 20 14 10"/><path d="M18 2v2M22 6h-2M18 10v-2M14 6h2"/><path d="m12 12 2-2"/>',
   alignLeft: '<path d="M3 6h18M3 12h12M3 18h16"/>',
   alignCenter: '<path d="M3 6h18M6 12h12M4 18h16"/>',
   alignRight: '<path d="M3 6h18M9 12h12M5 18h16"/>',

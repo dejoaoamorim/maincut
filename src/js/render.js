@@ -154,18 +154,32 @@
   // filtros da exportação, e toca esse áudio no lugar do original.
   const clean = new Map(); // "caminho|nível" -> { state: 'loading'|'ready'|'error', file }
   const cleanEls = new Map(); // clip.id -> HTMLAudioElement do áudio limpo
-  MC.cleanAudioState = (media, level) => {
-    const e = clean.get(media.path + '|' + level);
-    return e ? e.state : null;
+  /** Efeitos de som do clipe que a prévia precisa processar (ruído, equalizador, tom, inverter). */
+  function soundFx(clip) {
+    const a = clip.audio || {};
+    const level = E.noiseLevel(a);
+    const eq = a.eq || {};
+    const fx = { noise: level || '', eq: { bass: eq.bass || 0, mid: eq.mid || 0, treble: eq.treble || 0 }, pitch: a.pitch || 0, reverse: !!a.reverse };
+    const any = fx.noise || fx.eq.bass || fx.eq.mid || fx.eq.treble || fx.pitch || fx.reverse;
+    return any ? fx : null;
+  }
+  MC.soundFx = soundFx;
+  /** Estado do áudio processado da prévia para um clipe: null, 'loading', 'ready' ou 'error'. */
+  MC.audioFxState = (clip) => {
+    const fx = soundFx(clip);
+    const media = clip.mediaId && MC.mediaById(clip.mediaId);
+    if (!fx || !media) return null;
+    const e = clean.get(media.path + '|' + JSON.stringify(fx));
+    return e ? e.state : 'loading';
   };
-  function cleanFileFor(media, level) {
-    const key = media.path + '|' + level;
+  function processedFileFor(media, fx) {
+    const key = media.path + '|' + JSON.stringify(fx);
     let e = clean.get(key);
     if (!e) {
       e = { state: 'loading', file: null };
       clean.set(key, e);
       MC.emit('cleanaudio');
-      window.mc.denoisePreview(media.path, level)
+      window.mc.processedAudio(media.path, fx)
         .then((file) => { e.state = 'ready'; e.file = file; })
         .catch(() => { e.state = 'error'; })
         .finally(() => { MC.emit('cleanaudio'); needsDraw = true; });
@@ -186,10 +200,11 @@
   }
 
   /** Leva um elemento de mídia ao ponto certo (tocando ou parado). */
-  function drive(el, clip, active, src, playing) {
+  function drive(el, clip, active, src, playing, startAt) {
+    const first = startAt == null ? clip.inPoint || 0 : startAt;
     if (!active) { // pré-carrega o próximo clipe parado no primeiro quadro
       if (!el.paused) el.pause();
-      if (Math.abs(el.currentTime - (clip.inPoint || 0)) > 0.05 && el.readyState >= 1 && !el.seeking) el.currentTime = clip.inPoint || 0;
+      if (Math.abs(el.currentTime - first) > 0.05 && el.readyState >= 1 && !el.seeking) el.currentTime = first;
       return;
     }
     if (playing) {
@@ -221,8 +236,8 @@
       const local = Math.max(0, t - clip.start);
       const src = (clip.inPoint || 0) + local * (clip.speed || 1);
       const silent = !media.hasAudio || (clip.audio && clip.audio.muted) || (track && track.muted);
-      const level = !silent && E.noiseLevel(clip.audio);
-      const cleanFile = level ? cleanFileFor(media, level) : null;
+      const fx = !silent && soundFx(clip);
+      const cleanFile = fx ? processedFileFor(media, fx) : null;
       const gain = fadeGain(clip, local);
 
       // vídeo (ou o áudio original enquanto o limpo não fica pronto)
@@ -239,7 +254,12 @@
         const a = cleanElementFor(clip, cleanFile);
         a.muted = !active;
         a.volume = gain;
-        drive(a, clip, active, src, playing);
+        if (fx.reverse) {
+          // o arquivo processado está invertido por inteiro: o trecho do clipe fica espelhado
+          const span = clip.length * (clip.speed || 1);
+          const rStart = Math.max(0, (media.duration || 0) - (clip.inPoint || 0) - span);
+          drive(a, clip, active, rStart + local * (clip.speed || 1), playing, rStart);
+        } else drive(a, clip, active, src, playing);
       } else if (ce && !ce.paused) ce.pause();
     }
   }
@@ -264,6 +284,9 @@
     return { el, w: el.videoWidth, h: el.videoHeight };
   }
 
+  const geoms = new Map(); // clip.id -> última geometria desenhada (para áreas e conta-gotas)
+  const areaBuf = document.createElement('canvas');
+
   function drawVisual(clip, media, bgBlur) {
     const src = sourceOf(clip, media);
     if (!src) return;
@@ -279,16 +302,195 @@
       ctx.restore();
     }
     const g = E.clipGeometry(clip, { width: src.w, height: src.h }, W, H);
+    geoms.set(clip.id, { g, src, sx, sy, sw, sh });
+
+    // efeitos de cor pelo WebGL (mesmas contas da exportação); sem WebGL, cai no filtro do CSS
+    let img = src.el, ix = sx, iy = sy, iw = sw, ih = sh;
+    let cssFilter = filterFor(clip);
+    if (window.MCFX && window.MCFX.hasEffects(clip.adjust)) {
+      const ow = Math.min(sw, Math.max(2, g.w)), oh = Math.min(sh, Math.max(2, g.h));
+      const out = window.MCFX.process(src.el, src.w, src.h, sx, sy, sw, sh, ow, oh, clip.adjust);
+      if (out) {
+        img = out; ix = 0; iy = 0; iw = out.width; ih = out.height;
+        if ((clip.areas || []).length) {
+          // copia o resultado para um canvas 2D: o desfoque das áreas lê dessa cópia
+          if (areaBuf.width !== iw || areaBuf.height !== ih) { areaBuf.width = iw; areaBuf.height = ih; }
+          const bctx = areaBuf.getContext('2d');
+          bctx.clearRect(0, 0, iw, ih);
+          bctx.drawImage(out, 0, 0);
+          img = areaBuf;
+        }
+        const blur = (clip.adjust && clip.adjust.blur) || 0;
+        cssFilter = blur > 0 ? `blur(${((blur * H) / E.REF_H).toFixed(2)}px)` : 'none';
+      }
+    }
+    const fx = tr.flipH ? -1 : 1, fy = tr.flipV ? -1 : 1;
     ctx.save();
     ctx.globalAlpha = clip.opacity == null ? 1 : clip.opacity;
-    ctx.filter = filterFor(clip);
+    ctx.filter = cssFilter;
     ctx.translate(g.cx, g.cy);
     ctx.rotate(g.rad);
-    ctx.scale(tr.flipH ? -1 : 1, tr.flipV ? -1 : 1);
-    ctx.drawImage(src.el, sx, sy, sw, sh, -g.w / 2, -g.h / 2, g.w, g.h);
+    ctx.save();
+    ctx.scale(fx, fy);
+    ctx.drawImage(img, ix, iy, iw, ih, -g.w / 2, -g.h / 2, g.w, g.h);
+    ctx.restore();
+    // áreas de desfoque e de logotipo (coordenadas no quadro já espelhado)
+    for (const ar of clip.areas || []) {
+      const rx = -g.w / 2 + ar.x * g.w, ry = -g.h / 2 + ar.y * g.h, rw = ar.w * g.w, rh = ar.h * g.h;
+      const strength = ar.type === 'logo' ? 100 : ar.strength == null ? 50 : ar.strength;
+      // mesmo desfoque da exportação (sigma no tamanho do arquivo), convertido para o tamanho na tela
+      const px = Math.max(2, (strength / 100) * 60 * (g.h / E.REF_H));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rx, ry, rw, rh);
+      ctx.clip();
+      ctx.filter = `blur(${px.toFixed(1)}px)`;
+      ctx.scale(fx, fy);
+      ctx.drawImage(img, ix, iy, iw, ih, -g.w / 2, -g.h / 2, g.w, g.h);
+      ctx.restore();
+    }
     ctx.restore();
     return g;
   }
+
+  // ---------- edição de áreas e conta-gotas ----------
+  /** Ponto do canvas -> coordenadas 0..1 no quadro do clipe (já espelhado). */
+  function clipLocal(pt, clipId) {
+    const info = geoms.get(clipId);
+    if (!info) return null;
+    const { g } = info;
+    const dx = pt.x - g.cx, dy = pt.y - g.cy, c = Math.cos(-g.rad), s = Math.sin(-g.rad);
+    const lx = dx * c - dy * s, ly = dx * s + dy * c;
+    return { u: lx / g.w + 0.5, v: ly / g.h + 0.5, info };
+  }
+  MC.clipLocal = clipLocal;
+
+  function drawAreaOverlay() {
+    const id = MC.state.areaEdit;
+    if (!id || MC.state.playing) return;
+    const clip = MC.clipById(id);
+    const info = geoms.get(id);
+    if (!clip || !info || !(clip.areas || []).length) return;
+    const { g } = info;
+    ctx.save();
+    ctx.translate(g.cx, g.cy);
+    ctx.rotate(g.rad);
+    const lw = Math.max(1.5, W / 700), hs = Math.max(8, W / 110);
+    (clip.areas || []).forEach((ar) => {
+      const rx = -g.w / 2 + ar.x * g.w, ry = -g.h / 2 + ar.y * g.h, rw = ar.w * g.w, rh = ar.h * g.h;
+      const sel = MC.state.areaSel === ar.id;
+      ctx.setLineDash(sel ? [] : [6, 4]);
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = ar.type === 'logo' ? '#ffd33d' : '#5bd1ff';
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.setLineDash([]);
+      ctx.font = `600 ${Math.max(11, W / 90)}px "Segoe UI", sans-serif`;
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillText(ar.type === 'logo' ? 'Remover logo' : 'Desfocar', rx + 4, ry - 6);
+      if (sel) { ctx.fillStyle = '#fff'; ctx.fillRect(rx + rw - hs / 2, ry + rh - hs / 2, hs, hs); }
+    });
+    ctx.restore();
+  }
+
+  /** Clique na prévia enquanto edita áreas: mover / redimensionar a área. Retorna true se tratou. */
+  function areaPointerDown(e, pt) {
+    const id = MC.state.areaEdit;
+    const clip = id && MC.clipById(id);
+    if (!clip || !(clip.areas || []).length) return false;
+    const loc = clipLocal(pt, id);
+    if (!loc) return false;
+    const { g } = loc.info;
+    const tol = Math.max(10, W / 80) / g.w, tolV = Math.max(10, W / 80) / g.h;
+    let hit = null, mode = 'move';
+    for (const ar of clip.areas.slice().reverse()) {
+      if (Math.abs(loc.u - (ar.x + ar.w)) < tol && Math.abs(loc.v - (ar.y + ar.h)) < tolV) { hit = ar; mode = 'size'; break; }
+      if (loc.u >= ar.x && loc.u <= ar.x + ar.w && loc.v >= ar.y && loc.v <= ar.y + ar.h) { hit = ar; break; }
+    }
+    if (!hit) return false;
+    MC.state.areaSel = hit.id;
+    MC.emit('areasel');
+    const o = { x: hit.x, y: hit.y, w: hit.w, h: hit.h, u: loc.u, v: loc.v };
+    canvas.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const q = clipLocal(toCanvas(ev), id);
+      if (!q) return;
+      MC.live(() => {
+        if (mode === 'move') {
+          hit.x = MC.clamp(o.x + q.u - o.u, 0, 1 - hit.w);
+          hit.y = MC.clamp(o.y + q.v - o.v, 0, 1 - hit.h);
+        } else {
+          hit.w = MC.clamp(o.w + q.u - o.u, 0.02, 1 - hit.x);
+          hit.h = MC.clamp(o.h + q.v - o.v, 0.02, 1 - hit.y);
+        }
+      });
+    };
+    const up = () => { canvas.removeEventListener('pointermove', move); canvas.removeEventListener('pointerup', up); MC.endEdit(); };
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+    return true;
+  }
+
+  /** Conta-gotas: lê a cor original do vídeo no ponto clicado (média de 5x5 pixels). */
+  const pickCanvas = document.createElement('canvas');
+  pickCanvas.width = 5; pickCanvas.height = 5;
+  function pickColor(pt) {
+    const pk = MC.state.picker;
+    if (!pk) return false;
+    const loc = clipLocal(pt, pk.clipId);
+    MC.state.picker = null;
+    canvas.style.cursor = '';
+    if (!loc || loc.u < 0 || loc.u > 1 || loc.v < 0 || loc.v > 1) { MC.toast('Clique dentro do vídeo selecionado.'); MC.emit('picker'); return true; }
+    const clip = MC.clipById(pk.clipId);
+    const { src, sx, sy, sw, sh } = loc.info;
+    let u = loc.u, v = loc.v;
+    if (clip.transform.flipH) u = 1 - u;
+    if (clip.transform.flipV) v = 1 - v;
+    const x = sx + u * sw, y = sy + v * sh;
+    try {
+      const c = pickCanvas.getContext('2d', { willReadFrequently: true });
+      c.clearRect(0, 0, 5, 5);
+      c.drawImage(src.el, x - 2, y - 2, 5, 5, 0, 0, 5, 5);
+      const d = c.getImageData(0, 0, 5, 5).data;
+      let r = 0, gg = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+      const n = d.length / 4;
+      pk.cb([r / n / 255, gg / n / 255, b / n / 255]);
+    } catch (err) {
+      MC.toast('Não foi possível ler a cor desse ponto.');
+    }
+    MC.emit('picker');
+    return true;
+  }
+  /** Estatísticas do quadro atual de um clipe (para a correção automática). */
+  const anaCanvas = document.createElement('canvas');
+  anaCanvas.width = 96; anaCanvas.height = 54;
+  MC.analyzeFrame = (clipId) => {
+    const info = geoms.get(clipId);
+    const clip = MC.clipById(clipId);
+    if (!info || !clip || MC.state.time < clip.start || MC.state.time >= clip.start + clip.length) return null;
+    try {
+      const c = anaCanvas.getContext('2d', { willReadFrequently: true });
+      c.drawImage(info.src.el, info.sx, info.sy, info.sw, info.sh, 0, 0, 96, 54);
+      const d = c.getImageData(0, 0, 96, 54).data;
+      const lum = [];
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        r += d[i]; g += d[i + 1]; b += d[i + 2];
+        lum.push((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255);
+      }
+      lum.sort((x, y) => x - y);
+      const n = lum.length;
+      return { lo: lum[Math.floor(n * 0.01)], hi: lum[Math.floor(n * 0.99)], r: r / n / 255, g: g / n / 255, b: b / n / 255 };
+    } catch (_) { return null; }
+  };
+
+  MC.startPicker = (clipId, cb) => {
+    MC.pause();
+    MC.state.picker = { clipId, cb };
+    canvas.style.cursor = 'crosshair';
+    MC.toast('Clique na prévia sobre a cor desejada.');
+    MC.emit('picker');
+  };
 
   /** Retângulo (no canvas) do clipe selecionado, para a moldura de seleção e arrastar. */
   let selBox = null;
@@ -355,6 +557,7 @@
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) ctx.fillRect((x * selBox.w) / 2 - hs / 2, (y * selBox.h) / 2 - hs / 2, hs, hs);
       ctx.restore();
     }
+    drawAreaOverlay();
     ctx.restore();
     document.getElementById('previewEmpty').style.display = p.clips.length ? 'none' : '';
     return true;
@@ -452,6 +655,8 @@
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     const pt = toCanvas(e);
+    if (MC.state.picker) { pickColor(pt); return; }
+    if (areaPointerDown(e, pt)) return;
     let mode = 'move';
     let clip = null;
     if (selBox) {
@@ -492,6 +697,7 @@
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
+    if (MC.state.picker) { canvas.style.cursor = 'crosshair'; return; }
     const pt = toCanvas(e);
     let cursor = 'default';
     if (selBox) {

@@ -3,15 +3,17 @@
 <h1 align="center">maincut</h1>
 <p align="center">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho.</p>
 
-## O que já faz (Fase 1)
+## O que já faz
 
 - **Timeline com várias trilhas** de vídeo, áudio e texto: arrastar, aparar pelas bordas, dividir (`S`), duplicar, repetir (loop), excluir, desfazer e refazer, ímã nas bordas, zoom e seleção por retângulo.
 - **Vídeo:** ajustar ou preencher o quadro, posição, escala, girar (qualquer ângulo ou 90°), espelhar, opacidade, recortar (crop) e velocidade de 0,25x a 4x.
-- **Ajustes básicos de imagem:** brilho, contraste, saturação e desfoque.
-- **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído em três níveis (Leve, Moderado, Intenso) que já toca na prévia**, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
+- **Efeitos de imagem:** 8 filtros prontos com intensidade, exposição, brilho, contraste, pretos e brancos, saturação, temperatura e matiz, **equilíbrio de branco com conta-gotas**, **correção automática**, nitidez, desfoque e vinheta. Também salva predefinições ("looks") e copia e cola efeitos entre clipes.
+- **Fundo verde (chroma key)** com conta-gotas para escolher a cor.
+- **Áreas:** desfocar parte do vídeo (rosto, placa) e **remover logotipo**, posicionando o retângulo direto na prévia.
+- **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído em três níveis (Leve, Moderado, Intenso)**, **equalizador** com predefinições (voz clara, rádio, telefone…), **tom** (mais grave ou mais agudo, sem mudar a velocidade) e **inverter áudio**. A prévia já toca o som com todos esses efeitos, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
 - **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo. Para posicionar, é só arrastar na prévia.
 - **Tela:** 16:9, 9:16, 1:1, 4:5, 4:3 ou o formato original do vídeo, além de cor de fundo e desfoque de fundo.
-- **Exportar** em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
+- **Exportar** com predefinições de um clique (Reels/TikTok, YouTube, Instagram, WhatsApp) em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
 - **Várias timelines por projeto** (abas): crie versões diferentes do mesmo material, por exemplo uma longa e uma curta, ou uma 16:9 e outra 9:16. Clique duas vezes para renomear; o botão direito abre Duplicar e Excluir.
 - **Prévia leve:** qualidade Total, Metade ou Um quarto, e relógio com o tempo do cursor e a duração total.
 - **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta.
@@ -47,6 +49,7 @@ npm run dist       # gera o instalador em dist/ (no Windows)
 
 - **Electron**: a janela e a interface (HTML, CSS e JavaScript puro, sem framework).
 - **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
+- `engine/effects.js` guarda a matemática dos efeitos. A prévia usa essas contas num shader WebGL (`src/js/fxgl.js`) e a exportação, nos filtros do FFmpeg.
 - `engine/exportBuilder.js` transforma o projeto em um `filter_complex` do FFmpeg. As mesmas contas de posição e tamanho são usadas na prévia (`src/js/render.js`). Por isso o que aparece na tela é o que sai no arquivo.
 - Os textos são desenhados pelo próprio app e entram na exportação como imagens transparentes, então a fonte sai idêntica à da prévia.
 

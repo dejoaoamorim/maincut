@@ -17,6 +17,23 @@
 
   function close() { root.innerHTML = ''; }
 
+  // predefinições de um clique
+  const PRESETS = [
+    { name: 'Reels / TikTok', desc: '9:16 · 1080p', ratio: '9:16', set: { format: 'mp4', res: 1080, quality: 'alta', fps: 30 } },
+    { name: 'YouTube', desc: '16:9 · 1080p', ratio: '16:9', set: { format: 'mp4', res: 1080, quality: 'alta', fps: 30 } },
+    { name: 'Instagram feed', desc: '4:5 ou 1:1', ratio: ['4:5', '1:1'], set: { format: 'mp4', res: 1080, quality: 'alta', fps: 30 } },
+    { name: 'WhatsApp', desc: '720p leve', set: { format: 'mp4', res: 720, quality: 'leve', fps: 30 } },
+  ];
+  let chosenPreset = null;
+  const presetActive = (p) => chosenPreset === p && Object.entries(p.set).every(([k, v]) => opt[k] === v);
+  function presetHint() {
+    const p = chosenPreset;
+    if (!p || !p.ratio || !presetActive(p)) return '';
+    const ratios = [].concat(p.ratio);
+    if (ratios.includes(S.project.canvas.preset)) return '';
+    return `<p class="hint warn">A tela desta timeline está em ${MC.escape(S.project.canvas.preset)}. Para ${p.name}, mude o formato para ${ratios.join(' ou ')} no painel <b>Tela</b> (ou crie uma versão em outra timeline).</p>`;
+  }
+
   function sizeLabel() {
     const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
     return `${W} × ${H}`;
@@ -28,6 +45,8 @@
     root.innerHTML = `<div class="modal">
       <header>Exportar<button class="icon" data-x="close">${MC_icon('x', 16)}</button></header>
       <div class="body">
+        <div class="export-presets">${PRESETS.map((p, i) => `<button data-preset="${i}" class="${presetActive(p) ? 'active' : ''}"><b>${p.name}</b><span>${p.desc}</span></button>`).join('')}</div>
+        ${presetHint()}
         <div class="row"><label>Formato</label><select data-o="format">
           <option value="mp4">Vídeo MP4 (recomendado)</option>
           <option value="mov">Vídeo MOV</option>
@@ -64,6 +83,14 @@
   });
 
   root.addEventListener('click', (e) => {
+    const pb = e.target.closest('[data-preset]');
+    if (pb) {
+      chosenPreset = PRESETS[Number(pb.dataset.preset)];
+      Object.assign(opt, chosenPreset.set);
+      try { localStorage.setItem('mc.export', JSON.stringify(opt)); } catch (_) {}
+      form();
+      return;
+    }
     const x = e.target.closest('[data-x]');
     if (!x) return;
     if (x.dataset.x === 'close') close();

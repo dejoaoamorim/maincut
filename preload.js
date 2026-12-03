@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('mc', {
   cancelExport: () => invoke('export:cancel'),
   extractAudio: (args) => invoke('audio:extract', args),
   denoisePreview: (file, level) => invoke('audio:denoise-preview', file, level),
+  processedAudio: (file, settings) => invoke('audio:processed', file, settings),
   showInFolder: (file) => invoke('shell:show', file),
   openFile: (file) => invoke('shell:open', file),
   confirm: (opts) => invoke('dialog:confirm', opts),

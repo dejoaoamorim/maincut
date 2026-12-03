@@ -134,24 +134,29 @@ function runWithProgress(args, total, onProgress) {
 }
 
 /**
- * Áudio limpo para a prévia: o arquivo inteiro com a redução de ruído aplicada,
- * guardado em cache. Pedidos repetidos do mesmo arquivo e nível aguardam o mesmo processo.
+ * Áudio processado para a prévia: o arquivo inteiro com os efeitos de som do clipe
+ * (redução de ruído, equalizador, tom, inverter), com os mesmos filtros da exportação.
+ * Fica em cache; pedidos iguais aguardam o mesmo processo.
  */
-const cleanJobs = new Map();
-function denoisePreview(file, level) {
-  const { noiseFilters } = require('./exportBuilder');
-  const filters = noiseFilters(level);
-  if (!filters.length) return Promise.reject(new Error('nível inválido'));
-  const out = path.join(WORK_DIR, hashName(file, 'nr-' + level + '-v2') + '.m4a');
+const audioJobs = new Map();
+function processedAudio(file, settings) {
+  const { noiseFilters, noiseLevel } = require('./exportBuilder');
+  const { audioFilters } = require('./effects');
+  const level = noiseLevel(settings);
+  const filters = audioFilters(settings, level ? noiseFilters(level) : []);
+  if (!filters.length) return Promise.reject(new Error('sem efeitos'));
+  const out = path.join(WORK_DIR, hashName(file, 'fx-' + filters.join(',') + '-v3') + '.m4a');
   if (fs.existsSync(out)) return Promise.resolve(out);
-  if (cleanJobs.has(out)) return cleanJobs.get(out);
+  if (audioJobs.has(out)) return audioJobs.get(out);
   const tmp = out + '.part.m4a';
   const job = run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-vn', '-af', ['aformat=sample_rates=48000:channel_layouts=stereo', ...filters].join(','), '-c:a', 'aac', '-b:a', '192k', tmp])
     .then(() => { fs.renameSync(tmp, out); return out; })
-    .finally(() => cleanJobs.delete(out));
-  cleanJobs.set(out, job);
+    .finally(() => audioJobs.delete(out));
+  audioJobs.set(out, job);
   return job;
 }
+/** Compatível com a versão 0.1: só redução de ruído. */
+const denoisePreview = (file, level) => processedAudio(file, { noise: level });
 
 /** Salva só o áudio de um trecho de arquivo (MP3 ou WAV). */
 async function extractAudio(file, inPoint, length, out, format) {
@@ -160,4 +165,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview };
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio };

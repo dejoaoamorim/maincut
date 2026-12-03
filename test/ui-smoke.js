@@ -14,7 +14,7 @@ const errors = [];
 
 app.on('browser-window-created', (_e, win) => {
   win.webContents.on('console-message', (_ev, level, msg, line, src) => {
-    if (level >= 2) errors.push(`${msg} (${path.basename(src || '')}:${line})`);
+    if (level >= 2 && !/GL Driver Message|swiftshader|GroupMarkerNotSet/i.test(msg)) errors.push(`${msg} (${path.basename(src || '')}:${line})`);
   });
   win.webContents.on('did-finish-load', async () => {
     const shot = async (name) => {
@@ -53,7 +53,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-tab="audio"]').click()`);
       await wait(2500);
       await shot('05-ruido.png');
-      const nr = await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); return MC.cleanAudioState(MC.mediaById(v.mediaId), 'moderado'); })()`);
+      const nr = await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); return MC.audioFxState(v); })()`);
       console.log('prévia sem ruído:', nr);
       if (nr !== 'ready') errors.push('áudio limpo da prévia não ficou pronto: ' + nr);
       await js(`MC.split()`);
@@ -67,6 +67,44 @@ app.on('browser-window-created', (_e, win) => {
         return window.mc.runExport({ project: MC.clone(p), opts: { W, H, fps: 30, format: 'mp4', quality: 'alta', encoder: 'libx264', output: ${JSON.stringify(path.join(outDir, 'export.mp4'))} }, textImages });
       })()`);
       console.log('exportação:', JSON.stringify(res));
+      // efeitos da fase 2 pela interface
+      await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); MC.state.selection = new Set([v.id]); MC.emit('selection');
+        document.querySelector('[data-tab="ajustes"]').click(); })()`);
+      await wait(300);
+      await js(`document.querySelector('[data-act="filter:vintage"]').click()`);
+      await js(`(() => { const v = MC.selectedClips()[0]; MC.edit(() => { v.adjust.exposure = 20; v.adjust.temperature = 40; v.adjust.vignette = 50; v.adjust.sharpen = 30; v.adjust.blacks = 10; }); })()`);
+      await js(`MC.seek(1.5)`);
+      await wait(900);
+      await shot('08-efeitos.png');
+      await js(`document.querySelector('[data-tab="areas"]').click()`);
+      await wait(200);
+      await js(`document.querySelector('[data-act="areaAdd:blur"]').click()`);
+      await js(`document.querySelector('[data-act="areaAdd:logo"]').click()`);
+      await wait(600);
+      await shot('09-areas.png');
+      await js(`document.querySelector('[data-tab="audio"]').click()`);
+      await wait(200);
+      await js(`document.querySelector('[data-act="eqPreset:voz"]').click()`);
+      await js(`(() => { const v = MC.selectedClips()[0]; MC.edit(() => { v.audio.pitch = 3; }); })()`);
+      await wait(3500);
+      await shot('10-audio.png');
+      const fxState = await js(`MC.audioFxState(MC.selectedClips()[0])`);
+      console.log('prévia com efeitos de som:', fxState);
+      if (fxState !== 'ready') errors.push('efeitos de som da prévia não ficaram prontos: ' + fxState);
+      const glOk = await js(`MCFX.available()`);
+      console.log('WebGL para efeitos:', glOk);
+      const res2 = await js(`(async () => {
+        const p = MC.state.project; const { W, H } = MCEngine.outputSize(p.canvas, 720);
+        const textImages = {}; for (const c of p.clips) if (c.type === 'text') textImages[c.id] = MC.renderTextPNG(c, W, H);
+        return window.mc.runExport({ project: MC.clone(p), opts: { W, H, fps: 30, format: 'mp4', quality: 'alta', encoder: 'libx264', output: ${JSON.stringify(path.join(outDir, 'export-fx.mp4'))} }, textImages });
+      })()`);
+      console.log('exportação com efeitos:', JSON.stringify(res2));
+      if (res2.error) errors.push('exportação com efeitos falhou: ' + res2.details);
+      await js(`MC.state.selection.clear(); MC.emit('selection'); MC.seek(1.5)`);
+      await wait(900);
+      const prev = await js(`document.getElementById('preview').toDataURL('image/png')`);
+      fs.writeFileSync(path.join(outDir, '11-previa-1.5s.png'), Buffer.from(prev.split(',')[1], 'base64'));
+
       // várias timelines: duplicar, criar vazia, trocar, renomear, excluir
       const tl = await js(`(async () => {
         const p = () => MC.state.project;

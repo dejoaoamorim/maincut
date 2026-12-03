@@ -174,8 +174,9 @@ MC.makeClip = (type, media, trackId, start, extra) => {
     transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, flipH: false, flipV: false, fit: 'fit' },
     crop: { l: 0, t: 0, r: 0, b: 0 },
     opacity: 1,
-    adjust: { brightness: 0, contrast: 0, saturation: 0, blur: 0 },
-    audio: { volume: 1, fadeIn: 0, fadeOut: 0, noise: '', muted: false },
+    adjust: window.MCEffects ? MCEffects.normAdjust({}) : { brightness: 0, contrast: 0, saturation: 0, blur: 0 },
+    areas: [],
+    audio: { volume: 1, fadeIn: 0, fadeOut: 0, noise: '', muted: false, pitch: 0, eq: { bass: 0, mid: 0, treble: 0 }, reverse: false },
   };
   if (type === 'text') {
     clip.text = MC.defaultText();

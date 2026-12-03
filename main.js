@@ -176,6 +176,11 @@ ipcMain.handle('audio:extract', async (_e, { file, inPoint, length, baseName }) 
 });
 
 ipcMain.handle('audio:denoise-preview', (_e, file, level) => ff.denoisePreview(file, level));
+ipcMain.handle('audio:processed', (_e, file, settings) => {
+  // só os campos de efeito de som; o motor monta os filtros
+  const s = settings || {};
+  return ff.processedAudio(file, { noise: s.noise || '', denoise: s.denoise || 0, eq: s.eq || {}, pitch: Number(s.pitch) || 0, reverse: !!s.reverse });
+});
 
 ipcMain.handle('shell:show', (_e, file) => shell.showItemInFolder(file));
 ipcMain.handle('shell:open', (_e, file) => shell.openPath(file));

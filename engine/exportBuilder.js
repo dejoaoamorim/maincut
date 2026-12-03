@@ -12,6 +12,8 @@
  */
 
 const REF_H = 1080;
+// módulo de efeitos: require no Node, window.MCEffects na interface
+const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 
 function even(n) {
   n = Math.max(2, Math.round(n));
@@ -178,15 +180,53 @@ function buildExport(project, opts) {
         }
         if (tr.flipH) pre.push('hflip');
         if (tr.flipV) pre.push('vflip');
-        const eq = eqValues(clip.adjust);
-        if (eq.brightness || eq.contrast !== 1 || eq.saturation !== 1) {
-          pre.push(`eq=brightness=${num(eq.brightness)}:contrast=${num(eq.contrast)}:saturation=${num(eq.saturation)}`);
+        // ----- cadeia com áreas (desfoque / logotipo) e efeitos; pode ocupar várias linhas do grafo -----
+        let cur = `[${idx}:v]`;
+        let chain = pre;
+        let part = 0;
+        const flush = () => {
+          const label = `c${k}_${part++}`;
+          filters.push(`${cur}${chain.length ? chain.join(',') : 'null'}[${label}]`);
+          cur = `[${label}]`;
+          chain = [];
+          return label;
+        };
+        const cwPx = Math.max(2, Math.floor((m.width || W) * (1 - crop.l - crop.r)));
+        const chPx = Math.max(2, Math.floor((m.height || H) * (1 - crop.t - crop.b)));
+        (clip.areas || []).forEach((ar, ai) => {
+          const ax = Math.max(0, Math.min(1, ar.x)), ay = Math.max(0, Math.min(1, ar.y));
+          const aw = Math.max(0.01, Math.min(1 - ax, ar.w)), ah = Math.max(0.01, Math.min(1 - ay, ar.h));
+          if (ar.type === 'logo') {
+            const x = Math.max(1, Math.floor(ax * cwPx)), y = Math.max(1, Math.floor(ay * chPx));
+            const w = Math.max(4, Math.min(cwPx - x - 2, Math.round(aw * cwPx))), h = Math.max(4, Math.min(chPx - y - 2, Math.round(ah * chPx)));
+            if (w >= 4 && h >= 4) chain.push(`delogo=x=${x}:y=${y}:w=${w}:h=${h}`);
+          } else {
+            const base = flush();
+            const sigma = Math.max(1, ((ar.strength == null ? 50 : ar.strength) / 100) * 40 * (chPx / REF_H) * 1.5);
+            filters.push(`[${base}]split=2[${base}m][${base}r]`);
+            filters.push(`[${base}r]crop=w=iw*${num(aw)}:h=ih*${num(ah)}:x=iw*${num(ax)}:y=ih*${num(ay)},gblur=sigma=${num(sigma, 2)}[${base}b]`);
+            filters.push(`[${base}m][${base}b]overlay=x=main_w*${num(ax)}:y=main_h*${num(ay)}[${base}a${ai}]`);
+            cur = `[${base}a${ai}]`;
+          }
+        });
+        const fx = FX().videoFilters(clip.adjust);
+        chain.push(...fx.before);
+        if (fx.vignette) {
+          if (fx.keyed) {
+            // a vinheta apaga a transparência do chroma key: separa o alfa e devolve depois
+            const base = flush();
+            filters.push(`[${base}]format=rgba,split=2[${base}c][${base}k]`);
+            filters.push(`[${base}k]alphaextract[${base}al]`);
+            filters.push(`[${base}c]${fx.vignette},format=rgba[${base}v]`);
+            filters.push(`[${base}v][${base}al]alphamerge[${base}vm]`);
+            cur = `[${base}vm]`;
+          } else chain.push(fx.vignette);
         }
 
         const useBgBlur = project.canvas.bgBlur && lowestVideoTrack && track.id === lowestVideoTrack.id;
         const src = `s${k}`;
         if (useBgBlur) {
-          filters.push(`[${idx}:v]${pre.join(',')},split=2[${src}][bg${k}]`);
+          filters.push(`${cur}${chain.length ? chain.join(',') + ',' : ''}split=2[${src}][bg${k}]`);
           filters.push(
             `[bg${k}]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=luma_radius=${Math.round(H / 30)}:luma_power=2,` +
               `setpts=PTS-STARTPTS+${start}/TB[bgv${k}]`
@@ -194,7 +234,7 @@ function buildExport(project, opts) {
           filters.push(`[${last}][bgv${k}]overlay=x=0:y=0:eof_action=pass:repeatlast=0:${enable}[ob${k}]`);
           last = `ob${k}`;
         } else {
-          filters.push(`[${idx}:v]${pre.join(',')}[${src}]`);
+          filters.push(`${cur}${chain.length ? chain.join(',') : 'null'}[${src}]`);
         }
 
         const post = [];
@@ -229,9 +269,11 @@ function buildExport(project, opts) {
     if (au.muted || au.volume === 0) continue;
     const idx = addInput(clip);
     const chain = ['asetpts=PTS-STARTPTS', 'aformat=sample_rates=48000:channel_layouts=stereo'];
-    // a limpeza vem antes da mudança de velocidade, igual ao arquivo da prévia
+    // o trecho exato do arquivo, depois os efeitos que mudam o som (os mesmos do arquivo da prévia),
+    // e só então a velocidade
+    chain.push(`atrim=0:${num(clip.length * (clip.speed || 1), 4)}`);
     const level = noiseLevel(au);
-    if (level) chain.push(...noiseFilters(level));
+    chain.push(...FX().audioFilters(au, level ? noiseFilters(level) : []));
     chain.push(...atempoChain(clip.speed || 1));
     chain.push(`atrim=0:${num(clip.length, 4)}`);
     if (au.volume != null && au.volume !== 1) chain.push(`volume=${num(au.volume, 3)}`);
