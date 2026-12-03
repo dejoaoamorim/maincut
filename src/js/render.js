@@ -1,5 +1,5 @@
 'use strict';
-/* maincut — prévia em tempo real (canvas) e desenho de textos.
+/* maincut — prévia em tempo real (canvas). Textos, formas e grupos: src/js/graphics.js.
    As contas de posição e tamanho são as mesmas da exportação (MCEngine.clipGeometry). */
 (function () {
   const E = window.MCEngine;
@@ -11,79 +11,6 @@
   let W = 0, H = 0; // tamanho interno do canvas (pixels)
   let playStartWall = 0, playStartTime = 0;
   let needsDraw = true;
-
-  // ---------- texto ----------
-  function textFont(tx, s) {
-    return `${tx.italic ? 'italic ' : ''}${tx.bold ? '700' : '400'} ${Math.max(1, tx.size * s)}px "${tx.font}", "Segoe UI", sans-serif`;
-  }
-  function measureText(c, clip, Wd, Hd) {
-    const tx = clip.text, s = Hd / E.REF_H;
-    c.font = textFont(tx, s);
-    const lines = String(tx.content || '').split('\n');
-    const lineH = tx.size * s * 1.2;
-    const widths = lines.map((l) => c.measureText(l || ' ').width);
-    const pad = tx.bg ? tx.size * s * 0.35 : 0;
-    return { lines, lineH, widths, w: Math.max(...widths, 1) + pad * 2, h: lines.length * lineH + pad * 2, pad, s };
-  }
-  function roundRect(c, x, y, w, h, r) {
-    c.beginPath();
-    c.moveTo(x + r, y);
-    c.arcTo(x + w, y, x + w, y + h, r);
-    c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r);
-    c.arcTo(x, y, x + w, y, r);
-    c.closePath();
-  }
-  /** Desenha um clipe de texto num contexto de tamanho Wd x Hd (usado na prévia e na exportação). */
-  MC.drawText = function (c, clip, Wd, Hd) {
-    const tx = clip.text, tr = clip.transform;
-    const m = measureText(c, clip, Wd, Hd);
-    c.save();
-    c.globalAlpha = clip.opacity == null ? 1 : clip.opacity;
-    c.translate(tr.x * Wd, tr.y * Hd);
-    c.rotate(((tr.rotation || 0) * Math.PI) / 180);
-    c.scale(tr.scale || 1, tr.scale || 1);
-    const left = -m.w / 2, top = -m.h / 2;
-    if (tx.bg) {
-      c.save();
-      c.globalAlpha *= tx.bgOpacity == null ? 1 : tx.bgOpacity;
-      c.fillStyle = tx.bgColor;
-      roundRect(c, left, top, m.w, m.h, tx.size * m.s * 0.18);
-      c.fill();
-      c.restore();
-    }
-    c.font = textFont(tx, m.s);
-    c.textBaseline = 'middle';
-    c.textAlign = tx.align;
-    c.lineJoin = 'round';
-    const ax = tx.align === 'left' ? left + m.pad : tx.align === 'right' ? left + m.w - m.pad : 0;
-    m.lines.forEach((line, i) => {
-      const y = top + m.pad + m.lineH * (i + 0.5);
-      if (tx.strokeWidth > 0) {
-        c.save();
-        c.strokeStyle = tx.stroke;
-        c.lineWidth = tx.strokeWidth * m.s * 2;
-        if (tx.shadow) { c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = tx.size * m.s * 0.12; c.shadowOffsetY = tx.size * m.s * 0.04; }
-        c.strokeText(line, ax, y);
-        c.restore();
-      }
-      c.save();
-      if (tx.shadow && !(tx.strokeWidth > 0)) { c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = tx.size * m.s * 0.12; c.shadowOffsetY = tx.size * m.s * 0.04; }
-      c.fillStyle = tx.color;
-      c.fillText(line, ax, y);
-      c.restore();
-    });
-    c.restore();
-    return m;
-  };
-
-  /** PNG transparente do quadro inteiro com o texto, para a exportação. */
-  MC.renderTextPNG = function (clip, Wd, Hd) {
-    const off = document.createElement('canvas');
-    off.width = Wd; off.height = Hd;
-    MC.drawText(off.getContext('2d'), clip, Wd, Hd);
-    return off.toDataURL('image/png');
-  };
 
   // ---------- tamanho da prévia ----------
   function layout() {
@@ -533,16 +460,22 @@
       for (const clip of MC.clipsOn(track.id)) {
         if (t < clip.start || t >= clip.start + clip.length) continue;
         let box = null;
-        if (clip.type === 'text') {
-          const m = MC.drawText(ctx, clip, W, H);
-          const s = clip.transform.scale || 1;
-          box = { cx: clip.transform.x * W, cy: clip.transform.y * H, w: m.w * s, h: m.h * s, rad: ((clip.transform.rotation || 0) * Math.PI) / 180 };
+        if (MC.isGraphic(clip.type)) {
+          box = MC.drawGraphic(ctx, clip, W, H, t - clip.start);
         } else {
           const media = MC.mediaById(clip.mediaId);
           if (!media || MC.state.missing.has(media.id)) continue;
           box = drawVisual(clip, media, p.canvas.bgBlur && lowestVideo && track.id === lowestVideo.id);
         }
-        if (box && MC.state.selection.size === 1 && MC.state.selection.has(clip.id)) selBox = { ...box, clipId: clip.id };
+        if (box && MC.state.selection.size === 1 && MC.state.selection.has(clip.id)) {
+          selBox = { ...box, clipId: clip.id };
+          // editando um grupo: a moldura fica na camada escolhida
+          const ge = MC.state.groupEdit;
+          if (ge && ge.clipId === clip.id && ge.layerId) {
+            const layer = (clip.layers || []).find((l) => l.id === ge.layerId);
+            if (layer) selBox = { ...MC.layerBox(ctx, clip, layer, W, H), clipId: clip.id, layerId: layer.id };
+          }
+        }
       }
     }
     if (selBox && !MC.state.playing) {
@@ -636,9 +569,8 @@
       for (const clip of MC.clipsOn(track.id)) {
         if (t < clip.start || t >= clip.start + clip.length) continue;
         let box;
-        if (clip.type === 'text') {
-          const m = measureText(ctx, clip, W, H), s = clip.transform.scale || 1;
-          box = { cx: clip.transform.x * W, cy: clip.transform.y * H, w: m.w * s, h: m.h * s, rad: ((clip.transform.rotation || 0) * Math.PI) / 180 };
+        if (MC.isGraphic(clip.type)) {
+          box = MC.graphicClipBox(ctx, clip, W, H);
         } else {
           const media = MC.mediaById(clip.mediaId);
           if (!media) continue;
@@ -663,6 +595,45 @@
       const l = local(pt, selBox);
       const hs = Math.max(12, W / 70);
       if (Math.abs(Math.abs(l.x) - selBox.w / 2) < hs && Math.abs(Math.abs(l.y) - selBox.h / 2) < hs) { mode = 'scale'; clip = MC.clipById(selBox.clipId); }
+    }
+    // editando um grupo: clicar escolhe e move as camadas dele
+    const ge = MC.state.groupEdit;
+    const gclip = ge && MC.clipById(ge.clipId);
+    if (gclip && MC.state.time >= gclip.start && MC.state.time < gclip.start + gclip.length) {
+      let layer = mode === 'scale' && selBox && selBox.layerId ? gclip.layers.find((l) => l.id === selBox.layerId) : null;
+      if (!layer) {
+        for (const l of gclip.layers.slice().reverse()) {
+          const lt = MC.state.time - gclip.start - (l.start || 0);
+          if (lt < 0 || lt >= l.length) continue;
+          const b = MC.layerBox(ctx, gclip, l, W, H), q = local(pt, b);
+          if (Math.abs(q.x) <= b.w / 2 && Math.abs(q.y) <= b.h / 2) { layer = l; mode = 'move'; break; }
+        }
+      }
+      if (layer) {
+        if (ge.layerId !== layer.id) { ge.layerId = layer.id; MC.emit('layersel'); }
+        MC.pause();
+        canvas.setPointerCapture(e.pointerId);
+        const gm = MC.groupMatrix(gclip, W, H);
+        const st0 = { x: layer.transform.x, y: layer.transform.y, scale: layer.transform.scale || 1 };
+        const b0 = MC.layerBox(ctx, gclip, layer, W, H);
+        const d0 = Math.max(1, Math.hypot(pt.x - b0.cx, pt.y - b0.cy));
+        const mv = (ev) => {
+          const q = toCanvas(ev);
+          MC.live(() => {
+            if (mode === 'move') {
+              const dx = q.x - pt.x, dy = q.y - pt.y, c = Math.cos(-gm.rad), sn = Math.sin(-gm.rad);
+              layer.transform.x = st0.x + (dx * c - dy * sn) / gm.s / W;
+              layer.transform.y = st0.y + (dx * sn + dy * c) / gm.s / H;
+            } else {
+              layer.transform.scale = MC.clamp(st0.scale * (Math.hypot(q.x - b0.cx, q.y - b0.cy) / d0), 0.05, 10);
+            }
+          });
+        };
+        const upl = () => { canvas.removeEventListener('pointermove', mv); canvas.removeEventListener('pointerup', upl); MC.endEdit(); };
+        canvas.addEventListener('pointermove', mv);
+        canvas.addEventListener('pointerup', upl);
+        return;
+      }
     }
     if (!clip) clip = hitClipAt(pt);
     if (!clip) { MC.state.selection.clear(); MC.emit('selection'); needsDraw = true; return; }

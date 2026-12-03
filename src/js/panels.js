@@ -15,10 +15,11 @@
     const errors = [];
     for (const file of paths) {
       try {
-        const existing = S.project.media.find((m) => m.path === file);
+        const existing = S.project.media.find((m) => m.path === file || m.origPath === file);
         if (existing) { added.push(existing); continue; }
         const info = await window.mc.probe(file);
         const media = { id: MC.uid(), path: info.path, name: info.name, type: info.type, duration: info.duration, width: info.width, height: info.height, fps: info.fps, hasAudio: info.hasAudio };
+        if (info.alpha) { media.alpha = true; media.origPath = info.origPath; } // GIF animado convertido
         MC.edit((p) => {
           p.media.push(media);
           // primeiro vídeo define o formato da tela (se ainda estiver no automático)
@@ -116,6 +117,40 @@
           }).join('')}
         </div>
         <p class="hint" style="margin-top:12px">O texto entra na posição do cursor. Edite o conteúdo e o estilo no painel da direita, e arraste na prévia para posicionar.</p>
+        <div class="panel-sub">Formas</div>
+        <div class="shape-grid">${Object.entries(MC.SHAPES).map(([k, sh]) => `<button data-shape-add="${k}" title="${sh.name}"><span class="shape-sample" style="${shapeSampleCss(sh)}"></span><small>${sh.name}</small></button>`).join('')}</div>
+        <div class="panel-sub">Adesivos</div>
+        <div class="sticker-grid">${STICKERS.map((s) => `<button data-sticker="${s}">${s}</button>`).join('')}</div>
+        <p class="hint">Para juntar texto, formas e imagens num GC, selecione os itens e aperte <kbd>Ctrl+G</kbd>.</p>
+      </div>`;
+  }
+
+  const STICKERS = ['📍', '🔴', '⭐', '🔥', '👉', '👇', '✅', '❌', '⚠️', '📢', '🎉', '❤️', '👍', '🙏', '😂', '😮', '💡', '📅', '⏰', '📞', '📷', '🎵', '🏆', '⚽'];
+  function shapeSampleCss(sh) {
+    const s = sh.shape;
+    const w = Math.min(54, Math.max(8, s.w / 20)), h = Math.min(30, Math.max(3, s.h / (s.kind === 'line' ? 1.5 : 8)));
+    return `width:${s.kind === 'circle' ? 26 : w}px;height:${s.kind === 'circle' ? 26 : s.kind === 'line' ? 3 : h}px;background:${s.color === '#ffffff' ? '#e8ebf0' : s.color};border-radius:${s.kind === 'circle' ? '50%' : Math.min(14, (s.radius || 0) / 3) + 'px'};opacity:${sh.opacity || 1}`;
+  }
+
+  // ---------- modelos de GC ----------
+  let tplCat = '';
+  function templatesPanel() {
+    const all = MC.allTemplates();
+    const cats = MC.GC_CATEGORIES.filter((c) => all.some((t) => t.category === c));
+    const list = tplCat ? all.filter((t) => t.category === tplCat) : all;
+    return `<div class="panel-head">Modelos de GC</div>
+      <div class="panel-body">
+        <div class="chips"><button data-tcat="" class="${!tplCat ? 'active' : ''}">Todos</button>${cats.map((c) => `<button data-tcat="${MC.escape(c)}" class="${tplCat === c ? 'active' : ''}">${MC.escape(c)}</button>`).join('')}</div>
+        <div class="tpl-grid">${list.map((t) => `<div class="tpl-card" data-tpl="${t.id}" title="Clique para inserir no cursor">
+            <img src="${MC.templateThumb(t)}" alt="">
+            <div class="meta"><b>${MC.escape(t.name)}</b><span>${t.builtin ? 'maincut' : MC.escape(t.category || '')}</span></div>
+            ${t.builtin ? '' : `<button class="rm" data-tdel="${t.id}" title="Apagar modelo">${MC_icon('x', 12)}</button><button class="ex" data-texp="${t.id}" title="Exportar este modelo (.gcpack)">${MC_icon('download', 12)}</button>`}
+          </div>`).join('')}</div>
+        <div class="row" style="margin-top:12px"><div class="btn-group">
+          <button data-tact="import">${MC_icon('upload', 14)} Importar .gcpack</button>
+          <button data-tact="exportAll" ${all.some((t) => !t.builtin) ? '' : 'disabled'}>${MC_icon('download', 14)} Exportar meus modelos</button>
+        </div></div>
+        <p class="hint">Para criar um modelo: selecione textos, formas e imagens na timeline, agrupe com <kbd>Ctrl+G</kbd> e use "Salvar como modelo de GC" no painel da direita. Mande o arquivo .gcpack para os colegas importarem.</p>
       </div>`;
   }
 
@@ -144,7 +179,7 @@
   }
 
   function renderPanel() {
-    panel.innerHTML = current === 'media' ? mediaPanel() : current === 'text' ? textPanel() : canvasPanel();
+    panel.innerHTML = current === 'media' ? mediaPanel() : current === 'text' ? textPanel() : current === 'templates' ? templatesPanel() : canvasPanel();
   }
 
   // ---------- eventos ----------
@@ -177,6 +212,71 @@
         MC.edit((p) => { p.media = p.media.filter((x) => x.id !== m.id); MC.removeMediaEverywhere(p, m.id); });
         renderPanel();
       }
+      return;
+    }
+    const shp = e.target.closest('[data-shape-add]');
+    if (shp) {
+      const def = MC.SHAPES[shp.dataset.shapeAdd];
+      MC.edit((p) => {
+        const track = MC.trackWithRoom(p, 'text', S.time, 4);
+        const clip = MC.makeClip('shape', null, track.id, S.time);
+        clip.shape = Object.assign(MC.defaultShape(), MC.clone(def.shape));
+        if (def.opacity) clip.opacity = def.opacity;
+        clip.transform.y = def.shape.w >= 1900 ? 0.9 : 0.5;
+        if (MC.overlaps(track.id, clip.start, clip.start + clip.length)) clip.start = MC.freeSpot(track.id, clip.start, clip.length);
+        p.clips.push(clip);
+        S.selection = new Set([clip.id]);
+      });
+      MC.emit('selection');
+      return;
+    }
+    const stk = e.target.closest('[data-sticker]');
+    if (stk) {
+      MC.edit((p) => {
+        const track = MC.trackWithRoom(p, 'text', S.time, 4);
+        const clip = MC.makeClip('text', null, track.id, S.time);
+        Object.assign(clip.text, { content: stk.dataset.sticker, font: 'Segoe UI Emoji', size: 180, bold: false, shadow: false });
+        clip.transform.y = 0.5;
+        clip.anim.in = { type: 'pop', dur: 0.4 };
+        if (MC.overlaps(track.id, clip.start, clip.start + clip.length)) clip.start = MC.freeSpot(track.id, clip.start, clip.length);
+        p.clips.push(clip);
+        S.selection = new Set([clip.id]);
+      });
+      MC.emit('selection');
+      return;
+    }
+    const tc = e.target.closest('[data-tcat]');
+    if (tc) { tplCat = tc.dataset.tcat; renderPanel(); return; }
+    const tdel = e.target.closest('[data-tdel]');
+    if (tdel) {
+      const t = MC.allTemplates().find((x) => x.id === tdel.dataset.tdel);
+      const r = await window.mc.confirm({ message: `Apagar o modelo "${t ? t.name : ''}"?`, detail: 'Os GCs já usados nos projetos não mudam.', buttons: ['Apagar', 'Cancelar'] });
+      if (r === 0) { await window.mc.templatesDelete(tdel.dataset.tdel); await MC.loadTemplates(); }
+      return;
+    }
+    const texp = e.target.closest('[data-texp]');
+    if (texp) {
+      const t = MC.allTemplates().find((x) => x.id === texp.dataset.texp);
+      const out = await window.mc.templatesExport([t], t.name);
+      if (out) MC.toast('Modelo exportado: ' + out.split(/[\\/]/).pop());
+      return;
+    }
+    const tact = e.target.closest('[data-tact]');
+    if (tact && tact.dataset.tact === 'import') {
+      const n = await window.mc.templatesImport();
+      if (n) { await MC.loadTemplates(); MC.toast(`${n} modelo(s) importado(s).`); }
+      return;
+    }
+    if (tact && tact.dataset.tact === 'exportAll') {
+      const mine = MC.allTemplates().filter((t) => !t.builtin);
+      const out = await window.mc.templatesExport(mine, 'Meus modelos maincut');
+      if (out) MC.toast(`${mine.length} modelo(s) exportado(s).`);
+      return;
+    }
+    const tcard = e.target.closest('[data-tpl]');
+    if (tcard) {
+      const t = MC.allTemplates().find((x) => x.id === tcard.dataset.tpl);
+      if (t) MC.insertTemplate(t);
       return;
     }
     const tp = e.target.closest('[data-preset]');
@@ -232,6 +332,7 @@
   });
 
   MC.on('project', renderPanel);
+  MC.on('templates', () => { if (current === 'templates') renderPanel(); });
   MC.on('change', (d) => { if (current === 'canvas' && !(d && d.live)) renderPanel(); });
   renderPanel();
 })();

@@ -274,3 +274,41 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 .modal { width: 500px; }
 
 .section .btn-group button { padding: 6px 4px; font-size: 11.5px; }
+
+/* ---------- gráficos e grupos (fase 2, parte 2) ---------- */
+.clip.shape { background-color: #2b6c8f; }
+.clip.group { background: repeating-linear-gradient(135deg, #5b3592 0 10px, #643c9f 10px 20px); }
+.clip.group .label svg { display: inline-block; vertical-align: -2px; }
+.layer-list { display: flex; flex-direction: column; gap: 3px; }
+.layer-item { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; color: var(--muted); }
+.layer-item .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 12px; }
+.layer-item button.icon { width: 22px; height: 22px; }
+.layer-item.sel { border-color: var(--brand-hi); background: var(--brand-soft); }
+.badge-f { font-size: 10px; background: #3d2d63; color: #d6c4ff; border-radius: 3px; padding: 0 4px; }
+.layer-editor-head { background: rgba(31, 111, 224, 0.06); }
+.row .val.wide { width: 56px; border-color: var(--line); }
+.field-row { margin-bottom: 10px; }
+.field-row label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+textarea.text-input.small { min-height: 34px; }
+
+.panel-sub { margin: 18px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--dim); font-weight: 600; }
+.shape-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.shape-grid button { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
+.shape-grid button:hover { border-color: var(--brand-hi); color: var(--text); }
+.shape-grid small { font-size: 10.5px; }
+.sticker-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 10px; }
+.sticker-grid button { font-size: 22px; height: 38px; border-radius: 7px; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.sticker-grid button:hover { background: var(--panel-3); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.chips button { padding: 4px 10px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.chips button.active { background: var(--brand-soft); border-color: var(--brand-hi); color: #fff; }
+.tpl-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.tpl-card { position: relative; border-radius: 8px; overflow: hidden; background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; }
+.tpl-card:hover { border-color: var(--brand-hi); }
+.tpl-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #222a35; }
+.tpl-card .meta { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; font-size: 12px; }
+.tpl-card .meta span { color: var(--dim); font-size: 11px; }
+.tpl-card .rm, .tpl-card .ex { position: absolute; top: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, 0.65); display: none; place-items: center; }
+.tpl-card .rm { right: 6px; }
+.tpl-card .ex { right: 34px; }
+.tpl-card:hover .rm, .tpl-card:hover .ex { display: grid; }

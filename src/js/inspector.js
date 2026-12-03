@@ -41,6 +41,12 @@
     eqMid: { get: (c) => (c.audio.eq || {}).mid || 0, set: (c, v) => ((c.audio.eq = c.audio.eq || {}).mid = v), fmt: (v) => sign(v) + ' dB', min: -12, max: 12, step: 1 },
     eqTreble: { get: (c) => (c.audio.eq || {}).treble || 0, set: (c, v) => ((c.audio.eq = c.audio.eq || {}).treble = v), fmt: (v) => sign(v) + ' dB', min: -12, max: 12, step: 1 },
     areaStrength: { get: () => 0, set: () => {}, fmt: (v) => Math.round(v), min: 5, max: 100, step: 1 },
+    animInDur: { get: (c) => (c.anim && c.anim.in ? c.anim.in.dur : 0.5), set: (c, v) => (c.anim.in.dur = v), fmt: (v) => Number(v).toFixed(1) + 's', min: 0.1, max: 3, step: 0.1 },
+    animOutDur: { get: (c) => (c.anim && c.anim.out ? c.anim.out.dur : 0.5), set: (c, v) => (c.anim.out.dur = v), fmt: (v) => Number(v).toFixed(1) + 's', min: 0.1, max: 3, step: 0.1 },
+    shapeW: { get: (c) => c.shape.w, set: (c, v) => (c.shape.w = Math.max(2, v)), fmt: (v) => Math.round(v), min: 4, max: 1920, step: 1 },
+    shapeH: { get: (c) => c.shape.h, set: (c, v) => (c.shape.h = Math.max(1, v)), fmt: (v) => Math.round(v), min: 1, max: 1080, step: 1 },
+    shapeRadius: { get: (c) => c.shape.radius || 0, set: (c, v) => (c.shape.radius = v), fmt: (v) => Math.round(v), min: 0, max: 300, step: 1 },
+    shapeBorder: { get: (c) => c.shape.borderWidth || 0, set: (c, v) => (c.shape.borderWidth = v), fmt: (v) => Math.round(v), min: 0, max: 30, step: 1 },
     textSize: { get: (c) => c.text.size, set: (c, v) => (c.text.size = Math.max(6, v)), fmt: (v) => Math.round(v), min: 12, max: 300, step: 1 },
     strokeWidth: { get: (c) => c.text.strokeWidth, set: (c, v) => (c.text.strokeWidth = v), fmt: (v) => Math.round(v), min: 0, max: 20, step: 1 },
     bgOpacity: { get: (c) => (c.text.bgOpacity == null ? 1 : c.text.bgOpacity) * 100, set: (c, v) => (c.text.bgOpacity = v / 100), fmt: pct, min: 0, max: 100, step: 1 },
@@ -58,7 +64,7 @@
 
   // ---------- seções ----------
   function frameSection(c) {
-    const isText = c.type === 'text';
+    const isText = MC.isGraphic(c.type) || inLayerMode(); // textos, formas, grupos e camadas: sem encaixe/recorte
     let h = '';
     if (!isText) {
       h += `<div class="section"><h4>Encaixe</h4><div class="row"><div class="btn-group">
@@ -189,6 +195,74 @@
         <button class="action-btn" data-act="saveAudio">${MC_icon('download', 15)} Salvar áudio como MP3 ou WAV</button></div>`;
   }
 
+  function animSection(c) {
+    c.anim = c.anim || { in: { type: 'none', dur: 0.5 }, out: { type: 'none', dur: 0.5 } };
+    const opts = (cur) => Object.entries(MC.ANIMS)
+      .filter(([k]) => k !== 'typewriter' || c.type === 'text')
+      .map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${l}</option>`).join('');
+    const inT = c.anim.in.type || 'none', outT = c.anim.out.type || 'none';
+    return `<div class="section"><h4>Entrada</h4><div class="row"><select data-anim="in">${opts(inT)}</select></div>${inT !== 'none' ? slider('animInDur', 'Duração', c) : ''}</div>
+      <div class="section"><h4>Saída</h4><div class="row"><select data-anim="out">${opts(outT)}</select></div>${outT !== 'none' ? slider('animOutDur', 'Duração', c) : ''}
+        <p class="hint">Na saída, a animação acontece ao contrário (o item "sai" do jeito que entrou).</p></div>`;
+  }
+
+  function shapeSection(c) {
+    const sh = c.shape;
+    return `<div class="section"><h4>Forma</h4><div class="row"><div class="btn-group">
+        ${[['rect', 'Retângulo'], ['circle', 'Círculo'], ['line', 'Linha']].map(([k, l]) => `<button data-act="shapeKind:${k}" class="${sh.kind === k ? 'active' : ''}">${l}</button>`).join('')}
+      </div></div>
+      <div class="row"><label>Cor</label><input type="color" data-shape="color" value="${sh.color}"></div>
+      ${slider('shapeW', 'Largura', c)}${slider('shapeH', sh.kind === 'line' ? 'Espessura' : 'Altura', c)}
+      ${sh.kind === 'rect' ? slider('shapeRadius', 'Cantos', c) : ''}</div>
+      ${sh.kind !== 'line' ? `<div class="section"><h4>Borda</h4>${slider('shapeBorder', 'Espessura', c)}<div class="row"><label>Cor da borda</label><input type="color" data-shape="borderColor" value="${sh.borderColor || '#ffffff'}"></div></div>` : ''}`;
+  }
+
+  // ----- grupos -----
+  const layerName = (l) => (l.type === 'text' ? (l.text.content || 'Texto').split('\n')[0].slice(0, 28) : l.type === 'shape' ? 'Forma' : (MC.mediaById(l.mediaId) || {}).name || 'Imagem');
+  const layerIcon = (l) => MC_icon(l.type === 'text' ? 'type' : l.type === 'shape' ? 'shapes' : 'image', 14);
+  function inLayerMode() {
+    const g = MC.selectedClips()[0];
+    return !!(g && g.type === 'group' && tab === 'camadas');
+  }
+  function groupHead(g) {
+    return `<div class="section"><div class="row"><label>Nome</label><input class="look-name" data-group-name value="${MC.escape(g.name || 'Grupo')}" maxlength="40"></div>
+      <div class="row"><div class="btn-group">
+        <button data-act="saveTemplate">${MC_icon('layers', 14)} Salvar como modelo de GC</button>
+        <button data-act="ungroup" title="Ctrl+Shift+G">Desagrupar</button>
+      </div></div></div>`;
+  }
+  function fieldsSection(g) {
+    const fields = (g.layers || []).filter((l) => l.field);
+    if (!fields.length) return `<div class="section"><p class="hint">Este grupo não tem campos editáveis. Na aba <b>Camadas</b>, marque "Campo editável" nos textos ou imagens que mudam a cada uso (nome, cargo, foto…).</p></div>`;
+    return `<div class="section"><h4>Campos</h4>${fields.map((l) => l.type === 'text'
+      ? `<div class="field-row"><label>${MC.escape(l.field.name || 'Texto')}</label><textarea class="text-input small" rows="1" data-fieldtext="${l.id}">${MC.escape(l.text.content)}</textarea></div>`
+      : `<div class="field-row"><label>${MC.escape(l.field.name || 'Imagem')}</label><button class="action-btn" data-act="fieldImage:${l.id}">${MC_icon('image', 14)} ${MC.escape(layerName(l))} — trocar</button></div>`).join('')}</div>`;
+  }
+  function layersSection(g) {
+    const ge = MC.state.groupEdit;
+    const sel = ge && ge.clipId === g.id ? g.layers.find((l) => l.id === ge.layerId) : null;
+    const list = g.layers.slice().reverse().map((l) => `<div class="layer-item${sel && sel.id === l.id ? ' sel' : ''}" data-layer="${l.id}">
+        ${layerIcon(l)}<span class="nm">${MC.escape(layerName(l))}</span>${l.field ? '<span class="badge-f">campo</span>' : ''}
+        <button class="icon" data-act="layerUp:${l.id}" title="Trazer para frente">${MC_icon('arrowUp', 13)}</button>
+        <button class="icon" data-act="layerDown:${l.id}" title="Mandar para trás">${MC_icon('arrowDown', 13)}</button>
+        <button class="icon" data-act="layerDel:${l.id}" title="Remover camada">${MC_icon('trash', 13)}</button></div>`).join('');
+    let h = `<div class="section"><h4>Camadas (a de cima fica na frente)</h4><div class="layer-list">${list}</div>
+      <div class="row" style="margin-top:8px"><div class="btn-group">
+        <button data-act="layerAdd:text">${MC_icon('plus', 13)} Texto</button><button data-act="layerAdd:shape">${MC_icon('plus', 13)} Forma</button><button data-act="layerAdd:image">${MC_icon('plus', 13)} Imagem</button>
+      </div></div><p class="hint">Clique numa camada na prévia para escolher e arrastar.</p></div>`;
+    if (!sel) return h;
+    h += `<div class="section layer-editor-head"><h4>Camada: ${MC.escape(layerName(sel))}</h4>
+      ${sw('field', 'Campo editável', !!sel.field)}
+      ${sel.field ? `<div class="row"><label>Nome do campo</label><input class="look-name" data-field-name="${sel.id}" value="${MC.escape(sel.field.name || '')}" placeholder="Ex.: Nome, Cargo"></div>` : ''}
+      <div class="row"><label>Começa em</label><input class="val wide" data-ltime="start" value="${(sel.start || 0).toFixed(2)}"><span class="hint">s</span>
+        <label style="width:auto;margin-left:8px">Dura</label><input class="val wide" data-ltime="length" value="${sel.length.toFixed(2)}"><span class="hint">s</span></div></div>`;
+    if (sel.type === 'text') h += textSection(sel);
+    if (sel.type === 'shape') h += shapeSection(sel);
+    h += frameSection(sel);
+    h += `<div class="section"><h4>Animação da camada</h4></div>` + animSection(sel);
+    return h;
+  }
+
   function textSection(c) {
     const t = c.text;
     return `<div class="section"><h4>Texto</h4><textarea class="text-input" data-text="content" spellcheck="true">${MC.escape(t.content)}</textarea></div>
@@ -200,6 +274,9 @@
             <button data-act="bold" class="${t.bold ? 'active' : ''}" style="font-weight:700;width:32px">B</button>
             <button data-act="italic" class="${t.italic ? 'active' : ''}" style="font-style:italic;width:32px">I</button>
           </div></div>
+        <div class="row"><label title="De onde o texto cresce quando muda: bom para tarjas de nome">Fixar pela</label><div class="btn-group">
+          ${[['left', 'Esquerda'], ['', 'Centro'], ['right', 'Direita']].map(([k, l]) => `<button data-act="anchor:${k}" class="${(t.anchor || '') === k ? 'active' : ''}">${l}</button>`).join('')}
+        </div></div>
         <div class="row"><label>Alinhamento</label><div class="btn-group">
           ${['left', 'center', 'right'].map((a) => `<button data-act="align:${a}" class="${t.align === a ? 'active' : ''}">${MC_icon('align' + a[0].toUpperCase() + a.slice(1), 15)}</button>`).join('')}
         </div></div></div>
@@ -238,7 +315,9 @@
   }
 
   function tabsFor(c, media) {
-    if (c.type === 'text') return [['texto', 'Texto'], ['quadro', 'Posição']];
+    if (c.type === 'text') return [['texto', 'Texto'], ['animacao', 'Animação'], ['quadro', 'Posição']];
+    if (c.type === 'shape') return [['forma', 'Forma'], ['animacao', 'Animação'], ['quadro', 'Posição']];
+    if (c.type === 'group') return (c.layers || []).some((l) => l.field) ? [['campos', 'Campos'], ['camadas', 'Camadas'], ['animacao', 'Animação'], ['quadro', 'Posição']] : [['camadas', 'Camadas'], ['animacao', 'Animação'], ['quadro', 'Posição']];
     if (c.type === 'audio') return [['audio', 'Áudio'], ['velocidade', 'Velocidade']];
     const t = [['quadro', 'Quadro'], ['ajustes', 'Efeitos'], ['areas', 'Áreas']];
     if (c.type === 'video') t.push(['velocidade', 'Velocidade']);
@@ -249,6 +328,7 @@
   function render() {
     const sel = MC.selectedClips();
     const setAreaEdit = (id) => { if (MC.state.areaEdit !== id) { MC.state.areaEdit = id; MC.redraw(); } };
+    if (sel.length !== 1 && MC.state.groupEdit) { MC.state.groupEdit = null; MC.redraw(); }
     if (!sel.length) { setAreaEdit(null); box.innerHTML = emptySection(); return; }
     if (sel.length > 1) { setAreaEdit(null); box.innerHTML = multiSection(sel); return; }
     const c = sel[0];
@@ -259,7 +339,7 @@
     const tabs = tabsFor(c, media);
     if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
     setAreaEdit(tab === 'areas' ? c.id : null);
-    const title = c.type === 'text' ? 'Texto' : media ? media.name : 'Clipe';
+    const title = c.type === 'text' ? 'Texto' : c.type === 'shape' ? 'Forma' : c.type === 'group' ? c.name || 'Grupo' : media ? media.name : 'Clipe';
     let body = '';
     if (tab === 'quadro') body = frameSection(c);
     else if (tab === 'ajustes') body = adjustSection(c);
@@ -267,17 +347,49 @@
     else if (tab === 'velocidade') body = speedSection(c);
     else if (tab === 'audio') body = audioSection(c, media);
     else if (tab === 'texto') body = textSection(c);
+    else if (tab === 'forma') body = shapeSection(c);
+    else if (tab === 'animacao') body = animSection(c);
+    else if (tab === 'camadas') body = layersSection(c);
+    else if (tab === 'campos') body = fieldsSection(c);
+    if (c.type === 'group') body = groupHead(c) + body;
+    // modo de edição do grupo (a prévia passa a selecionar camadas)
+    if (c.type === 'group' && tab === 'camadas') {
+      if (!MC.state.groupEdit || MC.state.groupEdit.clipId !== c.id) MC.state.groupEdit = { clipId: c.id, layerId: (c.layers[c.layers.length - 1] || {}).id };
+    } else if (MC.state.groupEdit) MC.state.groupEdit = null;
+    MC.redraw();
     box.innerHTML = `<div class="panel-head" title="${MC.escape(title)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MC.escape(title)}</span></div>
       <div class="hint" style="padding:0 14px 10px">Início ${MC.fmtTime(c.start)} · Duração ${MC.fmtTime(c.length)}</div>
       <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>${body}`;
   }
 
-  const current = () => MC.selectedClips()[0];
+  /** Item que os controles editam: o clipe, ou a camada escolhida quando se edita um grupo. */
+  const current = () => {
+    const c = MC.selectedClips()[0];
+    if (c && c.type === 'group' && tab === 'camadas') {
+      const ge = MC.state.groupEdit;
+      return (ge && ge.clipId === c.id && c.layers.find((l) => l.id === ge.layerId)) || null;
+    }
+    return c;
+  };
+  const group = () => { const c = MC.selectedClips()[0]; return c && c.type === 'group' ? c : null; };
 
   // ---------- eventos ----------
   box.addEventListener('input', (e) => {
+    const g = group();
+    if (g && e.target.dataset.fieldtext) {
+      const l = g.layers.find((x) => x.id === e.target.dataset.fieldtext);
+      if (l) MC.live(() => { l.text.content = e.target.value; });
+      return;
+    }
+    if (g && e.target.dataset.groupName !== undefined) { MC.live(() => { g.name = e.target.value; }); return; }
+    if (g && e.target.dataset.fieldName) {
+      const l = g.layers.find((x) => x.id === e.target.dataset.fieldName);
+      if (l && l.field) MC.live(() => { l.field.name = e.target.value; });
+      return;
+    }
     const c = current();
     if (!c) return;
+    if (e.target.dataset.shape) { MC.live(() => { c.shape[e.target.dataset.shape] = e.target.value; }); return; }
     const id = e.target.dataset.ctl;
     if (id) {
       const v = Number(e.target.value);
@@ -298,8 +410,26 @@
   });
 
   box.addEventListener('change', (e) => {
+    const g = group();
+    if (g && (e.target.dataset.fieldtext || e.target.dataset.groupName !== undefined || e.target.dataset.fieldName)) { MC.endEdit(); return; }
+    if (e.target.dataset.shape) { MC.endEdit(); return; }
+    if (g && e.target.dataset.ltime) {
+      const l = current();
+      const v = parseFloat(String(e.target.value).replace(',', '.'));
+      if (l && !isNaN(v)) MC.edit(() => {
+        if (e.target.dataset.ltime === 'start') l.start = MC.clamp(v, 0, Math.max(0, g.length - 0.1));
+        else l.length = MC.clamp(v, 0.1, 3600);
+        if (l.start + l.length > g.length) g.length = l.start + l.length; // o grupo cresce para caber
+      });
+      return;
+    }
     const c = current();
     if (!c) return;
+    if (e.target.dataset.anim) {
+      const which = e.target.dataset.anim;
+      MC.edit(() => { c.anim = c.anim || { in: { type: 'none', dur: 0.5 }, out: { type: 'none', dur: 0.5 } }; c.anim[which].type = e.target.value; });
+      return;
+    }
     if (e.target.dataset.ctl || e.target.dataset.areaStrength || e.target.dataset.chroma) { MC.endEdit(); return; }
     const vid = e.target.dataset.val;
     if (vid) {
@@ -317,7 +447,8 @@
     const s = e.target.dataset.sw;
     if (s) {
       MC.edit(() => {
-        if (s === 'muted') c.audio.muted = e.target.checked;
+        if (s === 'field') c.field = e.target.checked ? { name: c.type === 'text' ? 'Texto' : 'Imagem' } : null;
+        else if (s === 'muted') c.audio.muted = e.target.checked;
         else if (s === 'reverse') c.audio.reverse = e.target.checked;
         else if (s === 'chroma') c.adjust.chroma = e.target.checked ? { color: '#00ff00', similarity: 30, blend: 25 } : null;
         else c.text[s] = e.target.checked;
@@ -341,6 +472,49 @@
     const act = b.dataset.act;
     if (act === 'tl:duplicate') return MC.duplicateSelected();
     if (act === 'tl:delete') return MC.deleteSelected();
+    const g = group();
+    if (g) {
+      const [gn, ga] = act.split(':');
+      const idx = ga ? g.layers.findIndex((l) => l.id === ga) : -1;
+      if (gn === 'ungroup') return MC.ungroupSelected();
+      if (gn === 'saveTemplate') return MC.saveGroupAsTemplate(g);
+      if (gn === 'layerUp' && idx >= 0 && idx < g.layers.length - 1) { MC.edit(() => { const [l] = g.layers.splice(idx, 1); g.layers.splice(idx + 1, 0, l); }); return; }
+      if (gn === 'layerDown' && idx > 0) { MC.edit(() => { const [l] = g.layers.splice(idx, 1); g.layers.splice(idx - 1, 0, l); }); return; }
+      if (gn === 'layerDel' && idx >= 0) {
+        if (g.layers.length === 1) { MC.toast('O grupo precisa de pelo menos uma camada. Para apagar o grupo, use Excluir.'); return; }
+        MC.edit(() => { g.layers.splice(idx, 1); });
+        return;
+      }
+      if (gn === 'layerAdd') {
+        let media = null;
+        if (ga === 'image') {
+          const files = await window.mc.openMediaDialog();
+          if (!files.length) return;
+          const added = await MC.importFiles([files[0]], false);
+          media = added[0];
+          if (!media || media.type !== 'image') { MC.toast('Escolha um arquivo de imagem (PNG, JPG…).'); return; }
+        }
+        MC.edit(() => {
+          const base = MC.makeClip(ga === 'image' ? 'image' : ga, media, null, 0);
+          const l = { id: MC.uid(), type: ga, mediaId: media ? media.id : null, start: 0, length: g.length, transform: base.transform, opacity: 1, anim: { in: { type: 'none', dur: 0.5 }, out: { type: 'none', dur: 0.5 } } };
+          if (ga === 'text') { l.text = MC.defaultText(); l.transform.y = 0.5; }
+          if (ga === 'shape') l.shape = MC.defaultShape();
+          if (ga === 'image') l.transform.scale = 0.25;
+          g.layers.push(l);
+          MC.state.groupEdit = { clipId: g.id, layerId: l.id };
+        });
+        return;
+      }
+      if (gn === 'fieldImage') {
+        const l = g.layers.find((x) => x.id === ga);
+        const files = await window.mc.openMediaDialog();
+        if (!files.length || !l) return;
+        const added = await MC.importFiles([files[0]], false);
+        if (added[0] && added[0].type === 'image') MC.edit(() => { l.mediaId = added[0].id; });
+        else MC.toast('Escolha um arquivo de imagem (PNG, JPG…).');
+        return;
+      }
+    }
     if (act === 'fxPaste') {
       if (!clipboardFx) return;
       MC.edit(() => { for (const x of MC.selectedClips()) if (x.type === 'video' || x.type === 'image') x.adjust = Object.assign(MCEffects.normAdjust(x.adjust), MC.clone(clipboardFx)); });
@@ -423,6 +597,21 @@
       case 'bold': MC.edit(() => { c.text.bold = !c.text.bold; }); break;
       case 'italic': MC.edit(() => { c.text.italic = !c.text.italic; }); break;
       case 'align': MC.edit(() => { c.text.align = arg; }); break;
+      case 'anchor': {
+        // mantém o texto no mesmo lugar ao trocar a âncora
+        const old = c.text.anchor || '';
+        const ctxm = document.createElement('canvas').getContext('2d');
+        const cv = MC.state.project.canvas;
+        const b = MC.graphicBox(ctxm, c, cv.w, cv.h);
+        const k = (a) => (a === 'left' ? -0.5 : a === 'right' ? 0.5 : 0);
+        MC.edit(() => {
+          c.text.anchor = arg || '';
+          c.transform.x += ((k(arg) - k(old)) * b.w * Math.cos(b.rad)) / cv.w;
+          c.transform.y += ((k(arg) - k(old)) * b.w * Math.sin(b.rad)) / cv.h;
+        });
+        break;
+      }
+      case 'shapeKind': MC.edit(() => { c.shape.kind = arg; if (arg === 'circle') c.shape.h = c.shape.w = Math.max(c.shape.w, c.shape.h) > 600 ? 300 : c.shape.w; if (arg === 'line') c.shape.h = Math.min(c.shape.h, 12); }); break;
       case 'detach': MC.detachAudio(); break;
       case 'saveAudio': {
         const m = MC.mediaById(c.mediaId);
@@ -461,10 +650,25 @@
   MC.on('picker', () => { if (tab === 'ajustes') render(); });
   MC.on('areasel', () => { if (tab === 'areas') render(); });
   box.addEventListener('pointerdown', (e) => {
+    const li = e.target.closest('[data-layer]');
+    if (li && !e.target.closest('button')) {
+      const g = group();
+      if (g) { MC.state.groupEdit = { clipId: g.id, layerId: li.dataset.layer }; render(); MC.redraw(); }
+      return;
+    }
     const item = e.target.closest('[data-area]');
     if (item && MC.state.areaSel !== item.dataset.area) { MC.state.areaSel = item.dataset.area; MC.redraw(); box.querySelectorAll('.area-item').forEach((x) => x.classList.toggle('sel', x === item)); }
   });
   MC.on('change', (d) => { if (!(d && d.live)) render(); });
+  MC.on('layersel', () => { if (tab === 'camadas') render(); });
+  MC.on('editGroup', (id) => {
+    const g = MC.clipById(id);
+    if (!g) return;
+    MC.state.selection = new Set([id]);
+    tab = 'camadas';
+    MC.state.groupEdit = { clipId: id, layerId: (g.layers[g.layers.length - 1] || {}).id };
+    MC.emit('selection');
+  });
   MC.on('focusText', () => {
     const c = current();
     if (!c || c.type !== 'text') return;

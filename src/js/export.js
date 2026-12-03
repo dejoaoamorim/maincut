@@ -109,8 +109,8 @@
     if (!output) return;
     MC.pause();
     const { W, H } = MCEngine.outputSize(p.canvas, opt.res);
-    const textImages = {};
-    for (const c of p.clips) if (c.type === 'text' && !(MC.trackById(c.trackId) || {}).hidden) textImages[c.id] = MC.renderTextPNG(c, W, H);
+    root.innerHTML = `<div class="modal"><header>Preparando…</header><div class="body"><p class="hint" id="prepMsg">Desenhando textos e GCs…</p><div class="progress"><div id="prepBar"></div></div></div></div>`;
+    const textImages = await MC.prepareGraphics(p, W, H, opt.fps, (pr) => { const b = document.getElementById('prepBar'); if (b) b.style.width = (pr * 100).toFixed(0) + '%'; });
     const encoder = opt.encoder === 'auto' ? (encoders || ['libx264'])[0] : opt.encoder;
 
     root.innerHTML = `<div class="modal"><header>Exportando…</header><div class="body">
@@ -167,6 +167,17 @@
       <footer><button class="secondary" data-x="folder" data-file="${MC.escape(output)}">Mostrar na pasta</button>
       <button class="primary" data-x="open" data-file="${MC.escape(output)}">Abrir</button></footer></div>`;
   }
+
+  /** Desenha todos os gráficos (textos, formas, GCs) para a exportação. */
+  MC.prepareGraphics = async (p, W, H, fps, onProgress) => {
+    const list = p.clips.filter((c) => MC.isGraphic(c.type) && !(MC.trackById(c.trackId) || {}).hidden);
+    await MC.preloadGraphicImages(list);
+    const out = {};
+    for (let i = 0; i < list.length; i++) {
+      out[list[i].id] = await MC.renderGraphicFrames(list[i], W, H, fps, (f) => onProgress && onProgress((i + f) / list.length));
+    }
+    return out;
+  };
 
   MC.openExport = async () => {
     if (!S.project.clips.length) { MC.toast('Adicione algo à timeline antes de exportar.'); return; }

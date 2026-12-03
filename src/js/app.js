@@ -123,6 +123,8 @@
     repeat: MC.repeatSelected,
     delete: MC.deleteSelected,
     detachAudio: MC.detachAudio,
+    group: MC.groupSelected,
+    ungroup: MC.ungroupSelected,
     zoomIn: MC.zoomIn,
     zoomOut: MC.zoomOut,
     zoomFit: MC.zoomFit,
@@ -151,6 +153,8 @@
     else if (ctrl && k === 'n') newProject();
     else if (ctrl && k === 'e') MC.openExport();
     else if (ctrl && k === 'd') MC.duplicateSelected();
+    else if (ctrl && k === 'g' && e.shiftKey) MC.ungroupSelected();
+    else if (ctrl && k === 'g') MC.groupSelected();
     else if (ctrl && k === 'a') { S.selection = new Set(S.project.clips.map((c) => c.id)); MC.emit('selection'); }
     else if (ctrl && (k === '=' || k === '+')) MC.zoomIn();
     else if (ctrl && k === '-') MC.zoomOut();

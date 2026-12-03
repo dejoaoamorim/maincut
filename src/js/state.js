@@ -108,7 +108,7 @@ MC.clipById = (id) => MC.state.project.clips.find((c) => c.id === id);
 MC.trackById = (id) => MC.state.project.tracks.find((t) => t.id === id);
 MC.duration = () => MC.state.project.clips.reduce((e, c) => Math.max(e, c.start + c.length), 0);
 MC.selectedClips = () => MC.state.project.clips.filter((c) => MC.state.selection.has(c.id));
-MC.trackKindFor = (clipType) => (clipType === 'audio' ? 'audio' : clipType === 'text' ? 'text' : 'video');
+MC.trackKindFor = (clipType) => (clipType === 'audio' ? 'audio' : clipType === 'text' || clipType === 'shape' || clipType === 'group' ? 'text' : 'video');
 MC.clipsOn = (trackId) => MC.state.project.clips.filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
 
 /** Duração máxima permitida para um clipe com mídia (pelo tamanho do arquivo). */
@@ -170,7 +170,7 @@ MC.makeClip = (type, media, trackId, start, extra) => {
   const clip = {
     id: MC.uid(), type, trackId, mediaId: media ? media.id : null,
     start, inPoint: 0, speed: 1,
-    length: type === 'text' ? 4 : type === 'image' ? 5 : Math.max(0.1, (media && media.duration) || 5),
+    length: type === 'text' || type === 'shape' ? 4 : type === 'image' ? 5 : Math.max(0.1, (media && media.duration) || 5),
     transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, flipH: false, flipV: false, fit: 'fit' },
     crop: { l: 0, t: 0, r: 0, b: 0 },
     opacity: 1,
@@ -182,6 +182,9 @@ MC.makeClip = (type, media, trackId, start, extra) => {
     clip.text = MC.defaultText();
     clip.transform.y = 0.8;
   }
+  if (type === 'shape') clip.shape = MC.defaultShape();
+  if (type === 'text' || type === 'shape' || type === 'group') clip.anim = { in: { type: 'none', dur: 0.5 }, out: { type: 'none', dur: 0.5 } };
+  if (type === 'group') { clip.layers = []; clip.length = 5; }
   return Object.assign(clip, extra || {});
 };
 

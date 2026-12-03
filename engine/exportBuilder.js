@@ -12,6 +12,7 @@
  */
 
 const REF_H = 1080;
+const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interface (PNG ou sequência de PNG)
 // módulo de efeitos: require no Node, window.MCEffects na interface
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 
@@ -125,10 +126,11 @@ function buildExport(project, opts) {
   function addInput(clip) {
     if (inputIndex.has(clip.id)) return inputIndex.get(clip.id);
     const idx = inputs.length;
-    if (clip.type === 'text') {
+    if (GRAPHIC.has(clip.type)) {
       const file = opts.textFiles && opts.textFiles[clip.id];
-      if (!file) throw new Error('Imagem do texto não foi gerada: ' + clip.id);
-      inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length, 3), '-i', file]);
+      if (!file) throw new Error('Imagem do gráfico não foi gerada: ' + clip.id);
+      if (typeof file === 'string') inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length, 3), '-i', file]);
+      else inputs.push(['-framerate', String(fps), '-start_number', '0', '-i', file.pattern]); // animação quadro a quadro
     } else {
       const m = mediaById[clip.mediaId];
       if (!m) throw new Error('Arquivo de mídia não encontrado no projeto.');
@@ -136,7 +138,8 @@ function buildExport(project, opts) {
         inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length, 3), '-i', m.path]);
       } else {
         const srcLen = clip.length * (clip.speed || 1);
-        inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', m.path]);
+        // GIF animado vira WebM com transparência: precisa do decodificador libvpx para manter o alfa
+        inputs.push([...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', m.path]);
       }
     }
     inputIndex.set(clip.id, idx);
@@ -160,7 +163,7 @@ function buildExport(project, opts) {
         const end = num(clip.start + clip.length, 4);
         const enable = `enable='between(t,${start},${end})'`;
 
-        if (clip.type === 'text') {
+        if (GRAPHIC.has(clip.type)) {
           filters.push(`[${idx}:v]scale=${W}:${H},format=rgba,setpts=PTS-STARTPTS+${start}/TB[v${k}]`);
           filters.push(`[${last}][v${k}]overlay=x=0:y=0:eof_action=pass:repeatlast=0:${enable}[o${k}]`);
           last = `o${k}`; k++;

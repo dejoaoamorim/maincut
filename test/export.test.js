@@ -26,6 +26,10 @@ async function main() {
   sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'color=c=0x00FF00:s=640x360:r=30:d=6,drawbox=x=270:y=130:w=100:h=100:color=red:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '12', F('green.mp4')]);
   sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'color=c=white@0.0:s=1920x1080,format=rgba,drawbox=x=100:y=900:w=800:h=120:color=red@0.8:t=fill:replace=1', '-frames:v', '1', F('text.png')]);
 
+  // GC animado: sequência de PNG (um quadrado que cresce)
+  fs.mkdirSync(F('seq'));
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'color=c=black@0:s=1920x1080:r=30:d=1,format=rgba,drawbox=x=1500:y=100:w=t*300:h=200:color=0x00FFFF@1:t=fill:replace=1', '-start_number', '0', F('seq/f%05d.png')]);
+
   const media = [];
   for (const [id, n] of [['m1', 'a.mp4'], ['m2', 'vertical.mp4'], ['m3', 'music.mp3'], ['m4', 'img.png'], ['m5', 'green.mp4']]) {
     const info = await ff.probe(F(n));
@@ -58,6 +62,7 @@ async function main() {
       { id: 'c6', trackId: 'v2', mediaId: 'm5', type: 'video', start: 4.2, length: 0.8, inPoint: 0, speed: 1,
         transform: { x: 0.3, y: 0.5, scale: 0.5, rotation: 0, fit: 'fit' },
         adjust: { chroma: { color: '#00ff00', similarity: 30, blend: 20 }, vignette: 40, exposure: 10, filter: 'quente', filterAmount: 80 } },
+      { id: 'c7', trackId: 'tx', type: 'group', start: 0, length: 1, layers: [] },
       { id: 'c4', trackId: 'tx', type: 'text', start: 0.5, length: 4, inPoint: 0, text: { content: 'Teste' } },
       { id: 'c5', trackId: 'a1', mediaId: 'm3', type: 'audio', start: 0, length: 5, inPoint: 2, speed: 0.75, audio: { volume: 0.5, fadeOut: 1, noise: 'intenso', reverse: true, pitch: -2 } },
     ],
@@ -69,7 +74,7 @@ async function main() {
   for (const format of ['mp4', 'webm', 'mp3']) {
     const out = F('out.' + format);
     const filterFile = F('filter-' + format + '.txt');
-    const built = buildExport(project, { W, H, fps: 30, format, encoder: 'libx264', output: out, filterFile, textFiles: { c4: F('text.png') } });
+    const built = buildExport(project, { W, H, fps: 30, format, encoder: 'libx264', output: out, filterFile, textFiles: { c4: F('text.png'), c7: { pattern: F('seq/f%05d.png'), frames: 30 } } });
     fs.writeFileSync(filterFile, built.filter);
     let lastP = 0;
     const job = ff.runWithProgress(built.args, built.total, (p) => { lastP = p; });
@@ -91,6 +96,15 @@ async function main() {
   console.log('chroma key — centro:', centre, 'onde era verde:', greenArea);
   assert(centre[0] > 150 && centre[1] < 120, 'o quadrado vermelho deveria aparecer');
   assert(!(greenArea[1] > 200 && greenArea[0] < 60 && greenArea[2] < 60), 'o verde deveria ter sido removido');
+
+  // GC animado: aos 0,9 s o quadrado ciano já cresceu (x≈1500..1770 em 1080p)
+  const gc = F('gc.raw');
+  sh(ff.FFMPEG, ['-y', '-ss', '0.9', '-i', F('out.mp4'), '-frames:v', '1', '-vf', 'format=rgb24', '-f', 'rawvideo', gc]);
+  const graw = fs.readFileSync(gc);
+  const gp = (x, y) => { const i = (y * W + x) * 3; return [graw[i], graw[i + 1], graw[i + 2]]; };
+  const cyan = gp(Math.round((1600 / 1920) * W), Math.round((180 / 1080) * H));
+  console.log('GC animado (ciano esperado):', cyan);
+  assert(cyan[1] > 180 && cyan[2] > 180 && cyan[0] < 90, 'o GC animado não apareceu');
 
   // áudio processado da prévia com efeitos de som
   const fxa = await ff.processedAudio(F('music.mp3'), { noise: 'leve', eq: { bass: 3 }, pitch: 2, reverse: true });

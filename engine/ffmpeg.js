@@ -158,6 +158,21 @@ function processedAudio(file, settings) {
 /** Compatível com a versão 0.1: só redução de ruído. */
 const denoisePreview = (file, level) => processedAudio(file, { noise: level });
 
+/**
+ * GIF animado -> WebM (VP9) com transparência, para tocar na prévia e entrar na exportação.
+ * Retorna null se o GIF tiver um quadro só (fica como imagem).
+ */
+async function gifToVideo(file) {
+  const { stdout } = await run(FFPROBE, ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
+  if ((parseInt(stdout, 10) || 0) < 2) return null;
+  const out = path.join(WORK_DIR, hashName(file, 'gif-v1') + '.webm');
+  if (fs.existsSync(out)) return out;
+  const tmp = out + '.part.webm';
+  await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-b:v', '0', '-crf', '30', '-deadline', 'good', '-cpu-used', '4', '-an', tmp], { timeout: 300000 });
+  fs.renameSync(tmp, out);
+  return out;
+}
+
 /** Salva só o áudio de um trecho de arquivo (MP3 ou WAV). */
 async function extractAudio(file, inPoint, length, out, format) {
   const codec = format === 'wav' ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'libmp3lame', '-q:a', '2'];
@@ -165,4 +180,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio };
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo };

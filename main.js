@@ -71,6 +71,13 @@ ipcMain.handle('dialog:open-media', async () => {
 });
 
 ipcMain.handle('media:probe', async (_e, file) => {
+  if (path.extname(file).toLowerCase() === '.gif') {
+    const video = await ff.gifToVideo(file).catch(() => null);
+    if (video) {
+      const info = await ff.probe(video);
+      return { ...info, type: 'video', hasAudio: false, alpha: true, path: video, origPath: file, name: path.basename(file) };
+    }
+  }
   const info = await ff.probe(file);
   return { ...info, path: file, name: path.basename(file) };
 });
@@ -138,10 +145,22 @@ ipcMain.handle('export:run', async (_e, payload) => {
   const jobDir = path.join(ff.WORK_DIR, 'export-' + Date.now());
   fs.mkdirSync(jobDir, { recursive: true });
   const textFiles = {};
-  for (const [id, dataUrl] of Object.entries(textImages || {})) {
-    const f = path.join(jobDir, `text-${id}.png`);
-    fs.writeFileSync(f, Buffer.from(dataUrl.split(',')[1], 'base64'));
-    textFiles[id] = f;
+  for (const [id, data] of Object.entries(textImages || {})) {
+    if (Array.isArray(data)) {
+      // GC animado: um PNG por quadro (quadros repetidos chegam como a mesma string)
+      const dir = path.join(jobDir, `g-${id}`);
+      fs.mkdirSync(dir);
+      let lastUrl = null, lastBuf = null;
+      data.forEach((url, i) => {
+        if (url !== lastUrl) { lastBuf = Buffer.from(url.split(',')[1], 'base64'); lastUrl = url; }
+        fs.writeFileSync(path.join(dir, `f${String(i).padStart(5, '0')}.png`), lastBuf);
+      });
+      textFiles[id] = { pattern: path.join(dir, 'f%05d.png'), frames: data.length };
+    } else {
+      const f = path.join(jobDir, `text-${id}.png`);
+      fs.writeFileSync(f, Buffer.from(data.split(',')[1], 'base64'));
+      textFiles[id] = f;
+    }
   }
   const filterFile = path.join(jobDir, 'filter.txt');
   const built = buildExport(project, { ...opts, textFiles, filterFile });
@@ -180,6 +199,73 @@ ipcMain.handle('audio:processed', (_e, file, settings) => {
   // só os campos de efeito de som; o motor monta os filtros
   const s = settings || {};
   return ff.processedAudio(file, { noise: s.noise || '', denoise: s.denoise || 0, eq: s.eq || {}, pitch: Number(s.pitch) || 0, reverse: !!s.reverse });
+});
+
+// ---------- modelos de GC ----------
+const templatesDir = () => { const d = path.join(app.getPath('userData'), 'modelos'); fs.mkdirSync(d, { recursive: true }); return d; };
+const safeId = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, '');
+ipcMain.handle('templates:list', () => {
+  const out = [];
+  for (const f of fs.readdirSync(templatesDir())) {
+    if (!f.endsWith('.json')) continue;
+    try { out.push(JSON.parse(fs.readFileSync(path.join(templatesDir(), f), 'utf8'))); } catch (_) { /* arquivo corrompido: ignora */ }
+  }
+  return out.sort((a, b) => (a.created || 0) - (b.created || 0));
+});
+ipcMain.handle('templates:save', (_e, tpl) => {
+  fs.writeFileSync(path.join(templatesDir(), safeId(tpl.id) + '.json'), JSON.stringify(tpl));
+  return true;
+});
+ipcMain.handle('templates:delete', (_e, id) => {
+  const f = path.join(templatesDir(), safeId(id) + '.json');
+  if (fs.existsSync(f)) fs.unlinkSync(f);
+  return true;
+});
+ipcMain.handle('templates:export', async (_e, templates, name) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Exportar modelos de GC',
+    defaultPath: (name || 'modelos') + '.gcpack',
+    filters: [{ name: 'Pacote de modelos maincut', extensions: ['gcpack'] }],
+  });
+  if (r.canceled) return null;
+  fs.writeFileSync(r.filePath, JSON.stringify({ maincut: 'gcpack', version: 1, templates }));
+  return r.filePath;
+});
+ipcMain.handle('templates:import', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar modelos de GC', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pacote de modelos maincut', extensions: ['gcpack', 'json'] }] });
+  if (r.canceled) return 0;
+  let n = 0;
+  for (const file of r.filePaths) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const list = Array.isArray(data.templates) ? data.templates : data.group ? [data] : [];
+      for (const t of list) {
+        if (!t || !t.group || !Array.isArray(t.group.layers)) continue;
+        const id = 'u-' + Math.random().toString(36).slice(2, 10);
+        fs.writeFileSync(path.join(templatesDir(), id + '.json'), JSON.stringify({ ...t, id, builtin: false }));
+        n++;
+      }
+    } catch (_) { /* arquivo inválido */ }
+  }
+  return n;
+});
+ipcMain.handle('templates:asset', (_e, dataUrl, name) => {
+  const dir = path.join(app.getPath('userData'), 'modelos-imagens');
+  fs.mkdirSync(dir, { recursive: true });
+  const m = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl || '');
+  if (!m) throw new Error('imagem inválida');
+  const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' }[m[1]] || path.extname(name || '.png') || '.png';
+  const buf = Buffer.from(m[2], 'base64');
+  const hash = require('crypto').createHash('md5').update(buf).digest('hex').slice(0, 16);
+  const base = path.basename(name || 'imagem', path.extname(name || '')).replace(/[^\w\- ]/g, '').slice(0, 40) || 'imagem';
+  const file = path.join(dir, `${base}-${hash}${ext}`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+  return file;
+});
+ipcMain.handle('file:dataurl', (_e, file) => {
+  const ext = path.extname(file).toLowerCase();
+  const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp' }[ext] || 'application/octet-stream';
+  return `data:${mime};base64,` + fs.readFileSync(file).toString('base64');
 });
 
 ipcMain.handle('shell:show', (_e, file) => shell.showItemInFolder(file));

@@ -49,6 +49,8 @@
       inner += `<div class="wave" style="background-image:url('${MC.fileUrl(vis.wave)}');background-size:${fullW}px 100%;background-position:${offX}px 0"></div>`;
     }
     if (clip.type === 'text') label = MC.escape((clip.text.content || '').split('\n')[0] || 'Texto');
+    else if (clip.type === 'shape') label = 'Forma';
+    else if (clip.type === 'group') label = `${MC_icon('layers', 12)} ${MC.escape(clip.name || 'Grupo')} <span class="badge">${(clip.layers || []).length} camadas</span>`;
     else label = MC.escape(media ? media.name : '?');
     const badges = [];
     if ((clip.speed || 1) !== 1) badges.push(`${clip.speed}x`);
@@ -211,6 +213,7 @@
     if (!clipEl) return;
     const clip = MC.clipById(clipEl.dataset.id);
     if (clip && clip.type === 'text') MC.emit('focusText');
+    if (clip && clip.type === 'group') MC.emit('editGroup', clip.id);
   });
 
   function startMove(e, clip) {
@@ -480,6 +483,81 @@
       S.selection = newSel;
     });
     MC.toast('Áudio separado na trilha de áudio.');
+  };
+
+  // ---------- grupos ----------
+  const GROUPABLE = new Set(['text', 'shape', 'image']);
+  /** Junta textos, formas e imagens selecionados num grupo (Ctrl+G). */
+  MC.groupSelected = () => {
+    const sel = MC.selectedClips();
+    const ok = sel.filter((c) => GROUPABLE.has(c.type));
+    if (!ok.length) { MC.toast('Selecione textos, formas ou imagens para agrupar (Ctrl+clique ou arraste um retângulo).'); return; }
+    if (ok.length < sel.length) MC.toast('Vídeos e áudios ficam de fora do grupo: grupos juntam textos, formas e imagens.', 4000);
+    let groupId = null;
+    MC.edit((p) => {
+      const start = Math.min(...ok.map((c) => c.start));
+      const end = Math.max(...ok.map((c) => c.start + c.length));
+      // ordem de desenho: de baixo para cima (trilha mais baixa primeiro)
+      const order = (c) => -p.tracks.findIndex((t) => t.id === c.trackId);
+      const layers = ok.slice().sort((a, b) => order(a) - order(b) || a.start - b.start).map((c) => {
+        const l = {
+          id: MC.uid(), type: c.type, mediaId: c.mediaId || null, start: c.start - start, length: c.length,
+          transform: MC.clone(c.transform), opacity: c.opacity == null ? 1 : c.opacity,
+          anim: c.anim ? MC.clone(c.anim) : { in: { type: 'none', dur: 0.5 }, out: { type: 'none', dur: 0.5 } },
+        };
+        if (c.text) l.text = MC.clone(c.text);
+        if (c.shape) l.shape = MC.clone(c.shape);
+        return l;
+      });
+      const topText = p.tracks.find((t) => t.kind === 'text' && ok.some((c) => c.trackId === t.id));
+      const ids = new Set(ok.map((c) => c.id));
+      p.clips = p.clips.filter((c) => !ids.has(c.id));
+      const track = topText && !MC.overlaps(topText.id, start, end) ? topText : MC.trackWithRoom(p, 'text', start, end - start);
+      const n = p.clips.filter((c) => c.type === 'group').length + 1;
+      const g = MC.makeClip('group', null, track.id, start, { length: end - start, layers, name: `Grupo ${n}` });
+      p.clips.push(g);
+      groupId = g.id;
+      S.selection = new Set([g.id]);
+    });
+    MC.emit('selection');
+    MC.toast('Grupo criado. Clique duas vezes nele para editar as camadas.');
+    return groupId;
+  };
+
+  /** Desfaz o grupo: as camadas voltam para a timeline como clipes (Ctrl+Shift+G). */
+  MC.ungroupSelected = () => {
+    const groups = MC.selectedClips().filter((c) => c.type === 'group');
+    if (!groups.length) { MC.toast('Selecione um grupo para desagrupar.'); return; }
+    MC.edit((p) => {
+      const Wd = p.canvas.w, Hd = p.canvas.h;
+      const newSel = new Set();
+      for (const g of groups) {
+        const gm = MC.groupMatrix(g, Wd, Hd);
+        p.clips = p.clips.filter((c) => c.id !== g.id);
+        for (const l of g.layers || []) {
+          const pt = MC.groupToCanvas(gm, l.transform.x * Wd, l.transform.y * Hd, Wd, Hd);
+          const start = g.start + (l.start || 0);
+          const type = l.type;
+          const media = l.mediaId ? MC.mediaById(l.mediaId) : null;
+          if (type === 'image' && !media) continue;
+          const track = MC.trackWithRoom(p, type === 'image' ? 'video' : 'text', start, l.length);
+          const c = MC.makeClip(type, media, track.id, start, { length: l.length });
+          c.transform = Object.assign(MC.clone(l.transform), {
+            x: pt.x / Wd, y: pt.y / Hd,
+            scale: (l.transform.scale || 1) * gm.s,
+            rotation: (l.transform.rotation || 0) + (g.transform.rotation || 0),
+          });
+          c.opacity = (l.opacity == null ? 1 : l.opacity) * (g.opacity == null ? 1 : g.opacity);
+          if (l.text) c.text = MC.clone(l.text);
+          if (l.shape) c.shape = MC.clone(l.shape);
+          if (l.anim && c.anim) c.anim = MC.clone(l.anim);
+          p.clips.push(c);
+          newSel.add(c.id);
+        }
+      }
+      S.selection = newSel;
+    });
+    MC.emit('selection');
   };
 
   MC.addTrackOfKind = (kind) => MC.edit((p) => MC.addTrack(p, kind));
