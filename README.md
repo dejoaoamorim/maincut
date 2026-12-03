@@ -1,0 +1,56 @@
+<p align="center"><img src="build/icon.png" width="96" alt="maincut"></p>
+
+<h1 align="center">maincut</h1>
+<p align="center">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho.</p>
+
+## O que já faz (Fase 1)
+
+- **Timeline com várias trilhas** de vídeo, áudio e texto: arrastar, aparar pelas bordas, dividir (`S`), duplicar, repetir (loop), excluir, desfazer e refazer, ímã nas bordas, zoom e seleção por retângulo.
+- **Vídeo:** ajustar ou preencher o quadro, posição, escala, girar (qualquer ângulo ou 90°), espelhar, opacidade, recortar (crop) e velocidade de 0,25x a 4x.
+- **Ajustes básicos de imagem:** brilho, contraste, saturação e desfoque.
+- **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído**, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
+- **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo. Para posicionar, é só arrastar na prévia.
+- **Tela:** 16:9, 9:16, 1:1, 4:5, 4:3 ou o formato original do vídeo, além de cor de fundo e desfoque de fundo.
+- **Exportar** em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
+- **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta.
+
+## Atalhos
+
+| Tecla | Ação |
+| --- | --- |
+| `Espaço` | Reproduzir / pausar |
+| `S` | Dividir no cursor |
+| `Delete` | Excluir |
+| `Ctrl+D` | Duplicar |
+| `Ctrl+Z` / `Ctrl+Y` | Desfazer / refazer |
+| `←` `→` | Quadro a quadro (`Shift` pula 1 s) |
+| `Ctrl+roda do mouse` | Zoom da timeline |
+| `Ctrl+S` / `Ctrl+O` | Salvar / abrir projeto |
+| `Ctrl+E` | Exportar |
+
+## Gerar o instalador
+
+O instalador sai pronto pelo GitHub Actions: em **Actions → Gerar instalador Windows → Run workflow**, ou criando uma tag `v0.1.0`. O `maincut-Setup-x.y.z.exe` aparece nos artefatos do job (e na página de Releases, quando gerado por tag).
+
+Para rodar no próprio computador:
+
+```bash
+npm install
+npm start          # abre o app
+npm test           # testa o motor de exportação
+npm run dist       # gera o instalador em dist/ (no Windows)
+```
+
+## Como é feito
+
+- **Electron**: a janela e a interface (HTML, CSS e JavaScript puro, sem framework).
+- **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
+- `engine/exportBuilder.js` transforma o projeto em um `filter_complex` do FFmpeg. As mesmas contas de posição e tamanho são usadas na prévia (`src/js/render.js`). Por isso o que aparece na tela é o que sai no arquivo.
+- Os textos são desenhados pelo próprio app e entram na exportação como imagens transparentes, então a fonte sai idêntica à da prévia.
+
+```
+main.js / preload.js     processo principal e ponte segura com a interface
+engine/                  FFmpeg e montagem da exportação
+src/                     interface (prévia, timeline, painéis, exportação)
+test/                    teste do motor e teste da interface
+```

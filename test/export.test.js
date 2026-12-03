@@ -1,0 +1,90 @@
+'use strict';
+/**
+ * Teste de ponta a ponta do motor de exportação: gera mídias de teste com o FFmpeg,
+ * monta um projeto com várias trilhas e efeitos e confere o arquivo exportado.
+ * Uso: npm test  (precisa do ffmpeg-static instalado ou de ffmpeg/ffprobe no PATH)
+ */
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const assert = require('assert');
+const ff = require('../engine/ffmpeg');
+const { buildExport, outputSize } = require('../engine/exportBuilder');
+const { execFileSync } = require('child_process');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maincut-test-'));
+const F = (n) => path.join(dir, n);
+const sh = (bin, args) => execFileSync(bin, args, { stdio: 'pipe' });
+
+async function main() {
+  console.log('Gerando mídias de teste em', dir);
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', F('a.mp4')]);
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'testsrc=s=720x1280:r=25:d=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', F('vertical.mp4')]);
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=8:a=0.1', '-f', 'lavfi', '-i', 'sine=f=220:d=8', '-filter_complex', 'amix=inputs=2', F('music.mp3')]);
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'color=c=orange:s=600x400', '-frames:v', '1', F('img.png')]);
+  sh(ff.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'color=c=white@0.0:s=1920x1080,format=rgba,drawbox=x=100:y=900:w=800:h=120:color=red@0.8:t=fill', '-frames:v', '1', F('text.png')]);
+
+  const media = [];
+  for (const [id, n] of [['m1', 'a.mp4'], ['m2', 'vertical.mp4'], ['m3', 'music.mp3'], ['m4', 'img.png']]) {
+    const info = await ff.probe(F(n));
+    media.push({ id, path: F(n), name: n, ...info });
+  }
+  assert.strictEqual(media[0].type, 'video');
+  assert.strictEqual(media[0].hasAudio, true);
+  assert.strictEqual(media[2].type, 'audio');
+  assert.strictEqual(media[3].type, 'image');
+
+  const project = {
+    version: 1,
+    canvas: { w: 1920, h: 1080, preset: '16:9', bg: '#101820', bgBlur: true },
+    media,
+    tracks: [
+      { id: 'tx', kind: 'text', name: 'Texto 1' },
+      { id: 'v2', kind: 'video', name: 'Vídeo 2' },
+      { id: 'v1', kind: 'video', name: 'Vídeo 1' },
+      { id: 'a1', kind: 'audio', name: 'Áudio 1' },
+    ],
+    clips: [
+      { id: 'c1', trackId: 'v1', mediaId: 'm1', type: 'video', start: 0, length: 3, inPoint: 1, speed: 1,
+        transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, fit: 'fit' }, adjust: { brightness: 20, contrast: 10, saturation: 30, blur: 0 },
+        audio: { volume: 0.8, fadeIn: 0.5, fadeOut: 0.5, denoise: 50 } },
+      { id: 'c2', trackId: 'v1', mediaId: 'm2', type: 'video', start: 3, length: 2, inPoint: 0, speed: 2,
+        crop: { l: 0.1, t: 0.1, r: 0.1, b: 0.1 }, transform: { x: 0.5, y: 0.5, scale: 1, rotation: 90, flipH: true, fit: 'fit' }, adjust: { blur: 4 } },
+      { id: 'c3', trackId: 'v2', mediaId: 'm4', type: 'image', start: 1, length: 3, inPoint: 0, speed: 1, opacity: 0.6,
+        transform: { x: 0.8, y: 0.25, scale: 0.35, rotation: 15, fit: 'fit' } },
+      { id: 'c4', trackId: 'tx', type: 'text', start: 0.5, length: 4, inPoint: 0, text: { content: 'Teste' } },
+      { id: 'c5', trackId: 'a1', mediaId: 'm3', type: 'audio', start: 0, length: 5, inPoint: 2, speed: 0.75, audio: { volume: 0.5, fadeOut: 1, denoise: 30 } },
+    ],
+  };
+
+  const { W, H } = outputSize(project.canvas, 720);
+  assert.deepStrictEqual([W, H], [1280, 720]);
+
+  for (const format of ['mp4', 'webm', 'mp3']) {
+    const out = F('out.' + format);
+    const filterFile = F('filter-' + format + '.txt');
+    const built = buildExport(project, { W, H, fps: 30, format, encoder: 'libx264', output: out, filterFile, textFiles: { c4: F('text.png') } });
+    fs.writeFileSync(filterFile, built.filter);
+    let lastP = 0;
+    const job = ff.runWithProgress(built.args, built.total, (p) => { lastP = p; });
+    try { await job.done; } catch (e) { console.error(built.filter); console.error(e.details); throw e; }
+    const info = await ff.probe(out);
+    console.log(`${format}: ${info.duration.toFixed(2)}s ${info.width}x${info.height} áudio=${info.hasAudio} progresso=${lastP.toFixed(2)}`);
+    assert(Math.abs(info.duration - 5) < 0.2, 'duração errada: ' + info.duration);
+    if (format !== 'mp3') assert.deepStrictEqual([info.width, info.height], [1280, 720]);
+    assert(info.hasAudio);
+  }
+
+  // Quadro de conferência: no segundo 2 a imagem laranja deve estar no canto superior direito
+  const frame = F('frame.png');
+  sh(ff.FFMPEG, ['-y', '-ss', '2', '-i', F('out.mp4'), '-frames:v', '1', '-vf', 'crop=1:1:1024:180,format=rgb24', '-f', 'rawvideo', frame]);
+  const px = fs.readFileSync(frame);
+  console.log('pixel da imagem sobreposta:', [...px]);
+  assert(px[0] > 120 && px[2] < 140, 'imagem sobreposta não apareceu na posição esperada');
+
+  const encoders = await ff.detectEncoders();
+  console.log('codificadores disponíveis:', encoders.join(', '));
+  console.log('OK — arquivos em', dir);
+}
+
+main().catch((e) => { console.error('FALHOU:', e.message); process.exit(1); });

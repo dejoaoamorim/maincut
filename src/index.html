@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; font-src 'self' file: data:" />
+  <title>maincut</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><img src="assets/logo.png" alt="" /><span>maincut</span></div>
+    <div class="menu">
+      <button data-action="new" title="Novo projeto (Ctrl+N)">Novo</button>
+      <button data-action="open" title="Abrir projeto (Ctrl+O)">Abrir</button>
+      <button data-action="save" title="Salvar (Ctrl+S)">Salvar</button>
+      <button data-action="saveAs" title="Salvar como (Ctrl+Shift+S)">Salvar como</button>
+    </div>
+    <div class="project-name"><input id="projectName" spellcheck="false" /><span id="dirtyDot" title="Alterações não salvas">●</span></div>
+    <div class="top-right">
+      <button class="icon" data-action="undo" title="Desfazer (Ctrl+Z)" data-icon="undo"></button>
+      <button class="icon" data-action="redo" title="Refazer (Ctrl+Y)" data-icon="redo"></button>
+      <button class="primary" data-action="export" title="Exportar (Ctrl+E)"><i data-icon="download"></i>Exportar</button>
+    </div>
+  </header>
+
+  <main id="workspace">
+    <nav id="sidebar">
+      <button class="side-tab active" data-panel="media"><i data-icon="folder"></i><span>Mídia</span></button>
+      <button class="side-tab" data-panel="text"><i data-icon="type"></i><span>Texto</span></button>
+      <button class="side-tab" data-panel="canvas"><i data-icon="frame"></i><span>Tela</span></button>
+    </nav>
+    <section id="leftPanel"></section>
+
+    <section id="center">
+      <div id="previewWrap">
+        <canvas id="preview"></canvas>
+        <div id="previewEmpty">
+          <img src="assets/logo.png" alt="" />
+          <p>Arraste vídeos, áudios ou imagens para cá<br /><small>ou clique em <b>Importar</b> no painel Mídia</small></p>
+        </div>
+      </div>
+      <div id="transport">
+        <span id="timeNow">00:00.00</span>
+        <div class="transport-buttons">
+          <button class="icon" data-action="toStart" title="Início (Home)" data-icon="skipBack"></button>
+          <button class="icon" data-action="frameBack" title="Quadro anterior (←)" data-icon="chevronLeft"></button>
+          <button class="icon play" data-action="play" title="Reproduzir / pausar (Espaço)" data-icon="play"></button>
+          <button class="icon" data-action="frameFwd" title="Próximo quadro (→)" data-icon="chevronRight"></button>
+          <button class="icon" data-action="toEnd" title="Fim (End)" data-icon="skipFwd"></button>
+        </div>
+        <span id="timeTotal">00:00.00</span>
+      </div>
+    </section>
+
+    <aside id="inspector"></aside>
+  </main>
+
+  <section id="timelineArea">
+    <div id="tlToolbar">
+      <button class="icon" data-action="split" title="Dividir no cursor (S)" data-icon="scissors"></button>
+      <button class="icon" data-action="duplicate" title="Duplicar (Ctrl+D)" data-icon="copy"></button>
+      <button class="icon" data-action="repeat" title="Repetir clipe em seguida (loop)" data-icon="repeat"></button>
+      <button class="icon" data-action="delete" title="Excluir (Delete)" data-icon="trash"></button>
+      <span class="sep"></span>
+      <button class="icon" data-action="detachAudio" title="Separar áudio do vídeo" data-icon="audioSplit"></button>
+      <span class="sep"></span>
+      <button class="toggle" id="snapToggle" title="Encaixar nas bordas dos clipes">Ímã</button>
+      <div class="grow"></div>
+      <button class="small" data-action="addTrack:text">+ Texto</button>
+      <button class="small" data-action="addTrack:video">+ Vídeo</button>
+      <button class="small" data-action="addTrack:audio">+ Áudio</button>
+      <span class="sep"></span>
+      <button class="icon" data-action="zoomOut" title="Diminuir zoom (Ctrl+-)" data-icon="zoomOut"></button>
+      <input type="range" id="zoom" min="10" max="400" step="1" />
+      <button class="icon" data-action="zoomIn" title="Aumentar zoom (Ctrl+=)" data-icon="zoomIn"></button>
+      <button class="icon" data-action="zoomFit" title="Ajustar timeline à tela" data-icon="fit"></button>
+    </div>
+    <div id="timeline">
+      <div id="tlHeaders"><div class="ruler-corner"></div><div id="trackHeaders"></div></div>
+      <div id="tlScroll">
+        <div id="tlContent">
+          <div id="ruler"></div>
+          <div id="lanes"></div>
+          <div id="playhead"><div class="ph-head"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="modalRoot"></div>
+  <div id="toast"></div>
+  <div id="dropOverlay"><div>Solte para importar</div></div>
+
+  <script src="../engine/exportBuilder.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/inspector.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

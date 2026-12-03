@@ -1,0 +1,226 @@
+'use strict';
+/* maincut — ligação geral: botões, atalhos, projetos, arrastar arquivos */
+(function () {
+  const S = MC.state;
+  MC_applyIcons();
+
+  // ---------- projeto: novo / abrir / salvar ----------
+  async function confirmDiscard() {
+    if (!S.dirty) return true;
+    const r = await window.mc.confirm({ message: 'Salvar as alterações do projeto atual?', buttons: ['Salvar', 'Não salvar', 'Cancelar'] });
+    if (r === 2) return false;
+    if (r === 0) return save(false);
+    return true;
+  }
+
+  function loadProject(project, path) {
+    MC.pause();
+    S.project = project;
+    S.path = path;
+    S.selection.clear();
+    S.time = 0;
+    S.visuals = {};
+    S.missing = new Set();
+    MC.resetHistory();
+    MC.setDirty(false);
+    MC.emit('project');
+    MC.emit('change');
+    MC.emit('time');
+    checkMissing().then(() => project.media.forEach((m) => MC.loadVisuals(m)));
+    setTimeout(() => MC.zoomFit(), 50);
+  }
+
+  async function checkMissing() {
+    const p = S.project;
+    if (!p.media.length) return;
+    const ok = await window.mc.mediaExists(p.media.map((m) => m.path));
+    p.media.forEach((m, i) => { if (!ok[i]) S.missing.add(m.id); });
+    if (S.missing.size) {
+      MC.toast(`${S.missing.size} arquivo(s) do projeto não foram encontrados. Clique neles no painel Mídia para localizar.`, 6000);
+      MC.emit('project');
+    }
+  }
+
+  MC.relinkMedia = async (m) => {
+    const file = await window.mc.relink(m.name);
+    if (!file) return;
+    try {
+      const info = await window.mc.probe(file);
+      MC.edit(() => { Object.assign(m, { path: info.path, name: info.name, duration: info.duration || m.duration, width: info.width, height: info.height, hasAudio: info.hasAudio }); });
+      S.missing.delete(m.id);
+      // tenta achar os outros arquivos que faltam na mesma pasta
+      const dir = file.replace(/[\\/][^\\/]+$/, '');
+      const sep = file.includes('\\') ? '\\' : '/';
+      const others = S.project.media.filter((x) => S.missing.has(x.id));
+      if (others.length) {
+        const cands = others.map((x) => dir + sep + x.path.split(/[\\/]/).pop());
+        const ex = await window.mc.mediaExists(cands);
+        MC.edit(() => others.forEach((x, i) => { if (ex[i]) { x.path = cands[i]; S.missing.delete(x.id); } }));
+      }
+      S.project.media.forEach((x) => { if (!S.missing.has(x.id) && !S.visuals[x.id]) MC.loadVisuals(x); });
+      MC.emit('project');
+    } catch (_) { MC.toast('Não foi possível abrir esse arquivo.'); }
+  };
+
+  async function newProject() {
+    if (!(await confirmDiscard())) return;
+    loadProject(MC.newProject(), null);
+  }
+
+  async function openProject(givenPath) {
+    if (!(await confirmDiscard())) return;
+    try {
+      const r = await window.mc.openProject(givenPath);
+      if (!r) return;
+      const data = JSON.parse(r.data);
+      if (!data || !Array.isArray(data.clips) || !Array.isArray(data.tracks)) throw new Error('arquivo inválido');
+      loadProject(data, r.path);
+      MC.toast('Projeto aberto: ' + r.path.split(/[\\/]/).pop());
+    } catch (err) {
+      MC.toast('Não foi possível abrir o projeto.');
+    }
+  }
+
+  async function save(saveAs) {
+    const p = S.project;
+    const suggested = S.path || (p.name || 'Projeto') + '.maincut';
+    const out = await window.mc.saveProject(JSON.stringify(p, null, 1), saveAs ? suggested : S.path || suggested, saveAs || !S.path);
+    if (!out) return false;
+    S.path = out;
+    MC.setDirty(false);
+    MC.toast('Projeto salvo.');
+    return true;
+  }
+
+  // ---------- nome do projeto ----------
+  const nameInput = document.getElementById('projectName');
+  function showName() { nameInput.value = S.project.name || ''; }
+  nameInput.addEventListener('change', () => MC.edit((p) => { p.name = nameInput.value.trim() || 'Projeto sem título'; }));
+  nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
+  MC.on('project', showName);
+  MC.on('dirty', () => {
+    document.getElementById('dirtyDot').classList.toggle('on', S.dirty);
+    document.title = (S.dirty ? '● ' : '') + (S.project.name || 'maincut') + ' — maincut';
+  });
+
+  // ---------- botões ----------
+  const ACTIONS = {
+    new: newProject,
+    open: () => openProject(),
+    save: () => save(false),
+    saveAs: () => save(true),
+    undo: MC.undo,
+    redo: MC.redo,
+    export: () => MC.openExport(),
+    play: MC.togglePlay,
+    toStart: () => { MC.pause(); MC.seek(0); },
+    toEnd: () => { MC.pause(); MC.seek(MC.duration()); },
+    frameBack: () => { MC.pause(); MC.seek(S.time - 1 / (S.project.canvas.fps || 30)); },
+    frameFwd: () => { MC.pause(); MC.seek(S.time + 1 / (S.project.canvas.fps || 30)); },
+    split: MC.split,
+    duplicate: MC.duplicateSelected,
+    repeat: MC.repeatSelected,
+    delete: MC.deleteSelected,
+    detachAudio: MC.detachAudio,
+    zoomIn: MC.zoomIn,
+    zoomOut: MC.zoomOut,
+    zoomFit: MC.zoomFit,
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action]');
+    if (!b || b.disabled) return;
+    b.blur(); // Espaço não deve "clicar" de novo no botão
+    const a = b.dataset.action;
+    if (a.startsWith('addTrack:')) return MC.addTrackOfKind(a.split(':')[1]);
+    if (ACTIONS[a]) ACTIONS[a]();
+  });
+
+  // ---------- atalhos ----------
+  document.addEventListener('keydown', (e) => {
+    if (document.getElementById('modalRoot').innerHTML) { if (e.key === 'Escape') document.getElementById('modalRoot').innerHTML = ''; return; }
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const k = e.key.toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    let handled = true;
+    if (ctrl && k === 'z' && !e.shiftKey) MC.undo();
+    else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) MC.redo();
+    else if (ctrl && k === 's') save(e.shiftKey);
+    else if (ctrl && k === 'o') openProject();
+    else if (ctrl && k === 'n') newProject();
+    else if (ctrl && k === 'e') MC.openExport();
+    else if (ctrl && k === 'd') MC.duplicateSelected();
+    else if (ctrl && k === 'a') { S.selection = new Set(S.project.clips.map((c) => c.id)); MC.emit('selection'); }
+    else if (ctrl && (k === '=' || k === '+')) MC.zoomIn();
+    else if (ctrl && k === '-') MC.zoomOut();
+    else if (ctrl && k === '0') MC.zoomFit();
+    else if (ctrl) handled = false;
+    else if (k === ' ') MC.togglePlay();
+    else if (k === 's') MC.split();
+    else if (k === 'delete' || k === 'backspace') MC.deleteSelected();
+    else if (k === 'arrowleft') { MC.pause(); MC.seek(S.time - (e.shiftKey ? 1 : 1 / (S.project.canvas.fps || 30))); }
+    else if (k === 'arrowright') { MC.pause(); MC.seek(S.time + (e.shiftKey ? 1 : 1 / (S.project.canvas.fps || 30))); }
+    else if (k === 'home') ACTIONS.toStart();
+    else if (k === 'end') ACTIONS.toEnd();
+    else if (k === 'escape') { S.selection.clear(); MC.emit('selection'); }
+    else handled = false;
+    if (handled) e.preventDefault();
+  });
+
+  // ---------- tempo e estado dos botões ----------
+  const playBtn = document.querySelector('[data-action="play"]');
+  function updatePlayBtn() {
+    playBtn.innerHTML = MC_icon(S.playing ? 'pause' : 'play', 18);
+  }
+  function updateTimes() {
+    document.getElementById('timeNow').textContent = MC.fmtTime(S.time);
+    document.getElementById('timeTotal').textContent = MC.fmtTime(MC.duration());
+  }
+  function updateButtons() {
+    document.querySelector('[data-action="undo"]').disabled = !MC.canUndo();
+    document.querySelector('[data-action="redo"]').disabled = !MC.canRedo();
+    const sel = MC.selectedClips();
+    document.querySelector('[data-action="duplicate"]').disabled = !sel.length;
+    document.querySelector('[data-action="repeat"]').disabled = sel.length !== 1;
+    document.querySelector('[data-action="delete"]').disabled = !sel.length;
+    document.querySelector('[data-action="detachAudio"]').disabled = !sel.some((c) => c.type === 'video' && MC.mediaById(c.mediaId)?.hasAudio && !c.audio.muted);
+  }
+  MC.on('playstate', updatePlayBtn);
+  MC.on('time', updateTimes);
+  MC.on('change', () => { updateTimes(); updateButtons(); });
+  MC.on('selection', updateButtons);
+
+  // ---------- arrastar arquivos do Explorer ----------
+  const overlay = document.getElementById('dropOverlay');
+  let dragDepth = 0;
+  const isFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  window.addEventListener('dragenter', (e) => { if (isFiles(e)) { dragDepth++; overlay.classList.add('show'); } });
+  window.addEventListener('dragleave', (e) => { if (isFiles(e) && --dragDepth <= 0) { dragDepth = 0; overlay.classList.remove('show'); } });
+  window.addEventListener('dragover', (e) => { if (isFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    if (!isFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    overlay.classList.remove('show');
+    const paths = [...e.dataTransfer.files].map((f) => window.mc.pathForFile(f)).filter(Boolean);
+    const project = paths.find((p) => p.toLowerCase().endsWith('.maincut'));
+    if (project) { openProject(project); return; }
+    // soltar na timeline já adiciona; em outros lugares só importa
+    const onTimeline = !!e.target.closest('#timelineArea, #previewWrap');
+    MC.importFiles(paths, onTimeline || !S.project.clips.length);
+  });
+
+  // ---------- fechar a janela ----------
+  window.mc.on('app:before-close', async () => {
+    if (await confirmDiscard()) window.mc.closeNow();
+  });
+  window.mc.on('project:open-path', (p) => openProject(p));
+
+  // ---------- início ----------
+  showName();
+  updatePlayBtn();
+  updateTimes();
+  updateButtons();
+  MC.emit('dirty');
+  window.mc.pendingFile().then((f) => { if (f) openProject(f); });
+})();

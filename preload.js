@@ -1,0 +1,33 @@
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const invoke = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
+
+contextBridge.exposeInMainWorld('mc', {
+  openMediaDialog: () => invoke('dialog:open-media'),
+  probe: (file) => invoke('media:probe', file),
+  visuals: (file, type, duration) => invoke('media:visuals', file, type, duration),
+  mediaExists: (files) => invoke('media:exists', files),
+  relink: (name) => invoke('dialog:relink', name),
+  saveProject: (json, filePath, saveAs) => invoke('project:save', json, filePath, saveAs),
+  openProject: (givenPath) => invoke('project:open', givenPath),
+  pendingFile: () => invoke('app:pending-file'),
+  closeNow: () => invoke('app:close-now'),
+  version: () => invoke('app:version'),
+  encoders: () => invoke('export:encoders'),
+  chooseExport: (name, format) => invoke('export:choose', name, format),
+  runExport: (payload) => invoke('export:run', payload),
+  cancelExport: () => invoke('export:cancel'),
+  extractAudio: (args) => invoke('audio:extract', args),
+  showInFolder: (file) => invoke('shell:show', file),
+  openFile: (file) => invoke('shell:open', file),
+  confirm: (opts) => invoke('dialog:confirm', opts),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  on: (channel, cb) => {
+    const allowed = ['export:progress', 'app:before-close', 'project:open-path'];
+    if (!allowed.includes(channel)) return () => {};
+    const h = (_e, ...a) => cb(...a);
+    ipcRenderer.on(channel, h);
+    return () => ipcRenderer.removeListener(channel, h);
+  },
+});

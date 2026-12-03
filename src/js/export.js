@@ -1,0 +1,152 @@
+'use strict';
+/* maincut — janela de exportação */
+(function () {
+  const S = MC.state;
+  const root = document.getElementById('modalRoot');
+  const ENC_LABEL = {
+    h264_nvenc: 'Placa de vídeo NVIDIA',
+    h264_qsv: 'Placa de vídeo Intel',
+    h264_amf: 'Placa de vídeo AMD',
+    libx264: 'Processador (compatível com tudo)',
+  };
+  let encoders = null;
+  const prefs = (() => {
+    try { return JSON.parse(localStorage.getItem('mc.export') || '{}'); } catch (_) { return {}; }
+  })();
+  const opt = Object.assign({ format: 'mp4', res: 1080, quality: 'alta', fps: 30, encoder: 'auto' }, prefs);
+
+  function close() { root.innerHTML = ''; }
+
+  function sizeLabel() {
+    const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
+    return `${W} × ${H}`;
+  }
+
+  function form() {
+    const isAudio = opt.format === 'mp3' || opt.format === 'wav';
+    const encOpts = (encoders || ['libx264']).map((e) => `<option value="${e}" ${opt.encoder === e ? 'selected' : ''}>${ENC_LABEL[e] || e}</option>`).join('');
+    root.innerHTML = `<div class="modal">
+      <header>Exportar<button class="icon" data-x="close">${MC_icon('x', 16)}</button></header>
+      <div class="body">
+        <div class="row"><label>Formato</label><select data-o="format">
+          <option value="mp4">Vídeo MP4 (recomendado)</option>
+          <option value="mov">Vídeo MOV</option>
+          <option value="webm">Vídeo WebM</option>
+          <option value="mp3">Só o áudio, MP3</option>
+          <option value="wav">Só o áudio, WAV</option></select></div>
+        ${isAudio ? '' : `
+        <div class="row"><label>Resolução</label><select data-o="res">
+          ${[[480, '480p'], [720, '720p HD'], [1080, '1080p Full HD'], [1440, '1440p 2K'], [2160, '2160p 4K']].map(([v, l]) => `<option value="${v}" ${opt.res === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select><span class="hint" id="sizeLbl" style="width:90px;text-align:right">${sizeLabel()}</span></div>
+        <div class="row"><label>Qualidade</label><select data-o="quality">
+          <option value="alta" ${opt.quality === 'alta' ? 'selected' : ''}>Alta</option>
+          <option value="media" ${opt.quality === 'media' ? 'selected' : ''}>Média (arquivo menor)</option>
+          <option value="leve" ${opt.quality === 'leve' ? 'selected' : ''}>Leve (WhatsApp)</option></select></div>
+        <div class="row"><label>Quadros/s</label><select data-o="fps">
+          ${[24, 25, 30, 60].map((v) => `<option value="${v}" ${opt.fps === v ? 'selected' : ''}>${v} fps</option>`).join('')}</select></div>
+        ${opt.format === 'webm' ? '' : `<div class="row"><label>Processar com</label><select data-o="encoder">
+          <option value="auto" ${opt.encoder === 'auto' ? 'selected' : ''}>Automático (mais rápido disponível)</option>${encOpts}</select></div>`}`}
+        <p class="hint">Duração: ${MC.fmtTime(MC.duration())}. Sem marca d'água.</p>
+      </div>
+      <footer><button class="secondary" data-x="close">Cancelar</button><button class="primary" data-x="go">${MC_icon('download', 16)} Exportar</button></footer>
+    </div>`;
+    root.querySelector('[data-o="format"]').value = opt.format;
+  }
+
+  root.addEventListener('change', (e) => {
+    const k = e.target.dataset.o;
+    if (!k) return;
+    opt[k] = ['res', 'fps'].includes(k) ? Number(e.target.value) : e.target.value;
+    try { localStorage.setItem('mc.export', JSON.stringify(opt)); } catch (_) {}
+    if (k === 'format') form();
+    const sl = document.getElementById('sizeLbl');
+    if (sl) sl.textContent = sizeLabel();
+  });
+
+  root.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-x]');
+    if (!x) return;
+    if (x.dataset.x === 'close') close();
+    if (x.dataset.x === 'go') run();
+    if (x.dataset.x === 'cancel') window.mc.cancelExport();
+    if (x.dataset.x === 'open') { window.mc.openFile(x.dataset.file); close(); }
+    if (x.dataset.x === 'folder') { window.mc.showInFolder(x.dataset.file); close(); }
+  });
+
+  async function run() {
+    const p = S.project;
+    const missing = p.clips.some((c) => c.mediaId && S.missing.has(c.mediaId));
+    if (missing) { MC.toast('Há arquivos não encontrados no projeto. Localize-os no painel Mídia antes de exportar.', 4500); return; }
+    const output = await window.mc.chooseExport(p.name || 'video', opt.format);
+    if (!output) return;
+    MC.pause();
+    const { W, H } = MCEngine.outputSize(p.canvas, opt.res);
+    const textImages = {};
+    for (const c of p.clips) if (c.type === 'text' && !(MC.trackById(c.trackId) || {}).hidden) textImages[c.id] = MC.renderTextPNG(c, W, H);
+    const encoder = opt.encoder === 'auto' ? (encoders || ['libx264'])[0] : opt.encoder;
+
+    root.innerHTML = `<div class="modal"><header>Exportando…</header><div class="body">
+      <div class="hint">${MC.escape(output.split(/[\\/]/).pop())}</div>
+      <div class="progress"><div id="expBar"></div></div>
+      <div class="export-info"><span id="expPct">0%</span><span id="expEta">calculando…</span></div></div>
+      <footer><button class="secondary" data-x="cancel">Cancelar</button></footer></div>`;
+    const t0 = performance.now();
+    const off = window.mc.on('export:progress', (pr) => {
+      const bar = document.getElementById('expBar');
+      if (!bar) return;
+      bar.style.width = (pr * 100).toFixed(1) + '%';
+      document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%';
+      const el = (performance.now() - t0) / 1000;
+      if (pr > 0.02) document.getElementById('expEta').textContent = 'faltam ~' + MC.fmtTime((el / pr) * (1 - pr), false);
+    });
+    const res = await window.mc.runExport({
+      project: MC.clone(p),
+      opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder, output },
+      textImages,
+    });
+    off();
+    if (res.error && !res.cancelled && encoder !== 'libx264' && opt.format !== 'webm') {
+      // placa de vídeo falhou: tenta de novo pelo processador
+      MC.toast('A placa de vídeo falhou; exportando pelo processador…', 3500);
+      encoders = (encoders || []).filter((e) => e !== encoder);
+      opt.encoder = 'auto';
+      return runRetry(output, W, H, textImages);
+    }
+    showResult(res, output);
+  }
+
+  async function runRetry(output, W, H, textImages) {
+    const off = window.mc.on('export:progress', (pr) => {
+      const bar = document.getElementById('expBar');
+      if (bar) { bar.style.width = (pr * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%'; }
+    });
+    const res = await window.mc.runExport({ project: MC.clone(S.project), opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: 'libx264', output }, textImages });
+    off();
+    showResult(res, output);
+  }
+
+  function showResult(res, output) {
+    if (res.cancelled) { close(); MC.toast('Exportação cancelada.'); return; }
+    if (res.error) {
+      root.innerHTML = `<div class="modal"><header>Não foi possível exportar</header><div class="body">
+        <p>${MC.escape(res.error)}</p><div class="err-details">${MC.escape(res.details || '')}</div></div>
+        <footer><button class="primary" data-x="close">Fechar</button></footer></div>`;
+      return;
+    }
+    root.innerHTML = `<div class="modal"><header>Pronto!</header><div class="body">
+      <p>O arquivo foi exportado em ${Math.max(1, Math.round(res.seconds))} s.</p>
+      <p class="hint">${MC.escape(output)}</p></div>
+      <footer><button class="secondary" data-x="folder" data-file="${MC.escape(output)}">Mostrar na pasta</button>
+      <button class="primary" data-x="open" data-file="${MC.escape(output)}">Abrir</button></footer></div>`;
+  }
+
+  MC.openExport = async () => {
+    if (!S.project.clips.length) { MC.toast('Adicione algo à timeline antes de exportar.'); return; }
+    if (!encoders) {
+      form();
+      encoders = await window.mc.encoders().catch(() => ['libx264']);
+      if (!root.innerHTML) return; // a janela foi fechada enquanto testava as placas
+    }
+    form();
+  };
+})();

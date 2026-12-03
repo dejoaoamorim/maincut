@@ -1,0 +1,143 @@
+'use strict';
+/** maincut — acesso ao FFmpeg/FFprobe embutidos (processo principal). */
+const { spawn, execFile } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+function fixAsar(p) {
+  // dentro do instalador os binários ficam em app.asar.unpacked
+  return p ? p.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep) : p;
+}
+
+let FFMPEG = process.env.MAINCUT_FFMPEG;
+let FFPROBE = process.env.MAINCUT_FFPROBE;
+try { if (!FFMPEG) FFMPEG = fixAsar(require('ffmpeg-static')); } catch (_) { /* usa o do sistema */ }
+try { if (!FFPROBE) FFPROBE = fixAsar(require('ffprobe-static').path); } catch (_) { /* usa o do sistema */ }
+FFMPEG = FFMPEG || 'ffmpeg';
+FFPROBE = FFPROBE || 'ffprobe';
+
+const WORK_DIR = path.join(os.tmpdir(), 'maincut');
+fs.mkdirSync(WORK_DIR, { recursive: true });
+
+function run(bin, args, { timeout = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { maxBuffer: 64 * 1024 * 1024, timeout, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) { err.stderr = String(stderr || ''); return reject(err); }
+      resolve({ stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
+}
+
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff']);
+
+/** Lê duração, dimensões, rotação e presença de áudio de um arquivo. */
+async function probe(file) {
+  const { stdout } = await run(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]);
+  const info = JSON.parse(stdout);
+  const streams = info.streams || [];
+  const v = streams.find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+  const a = streams.find((s) => s.codec_type === 'audio');
+  const ext = path.extname(file).toLowerCase();
+  let type = v ? 'video' : a ? 'audio' : null;
+  if (v && (IMAGE_EXT.has(ext) || (v.codec_name && /^(png|mjpeg|webp|bmp|tiff)$/.test(v.codec_name) && !(Number(info.format?.duration) > 0.5)))) type = 'image';
+  if (!type) throw new Error('Formato de arquivo não reconhecido.');
+
+  let width = v ? v.width : 0, height = v ? v.height : 0;
+  let rotation = 0;
+  if (v) {
+    if (v.tags && v.tags.rotate) rotation = Number(v.tags.rotate);
+    for (const sd of v.side_data_list || []) if (sd.rotation != null) rotation = Number(sd.rotation);
+    if (Math.abs(rotation) % 180 === 90) [width, height] = [height, width];
+  }
+  let fps = 30;
+  if (v && v.avg_frame_rate && v.avg_frame_rate !== '0/0') {
+    const [n, d] = v.avg_frame_rate.split('/').map(Number);
+    if (n && d) fps = n / d;
+  }
+  const duration = Number(info.format && info.format.duration) || Number(v && v.duration) || Number(a && a.duration) || 0;
+  return {
+    type,
+    duration: type === 'image' ? 0 : duration,
+    width, height, fps,
+    hasAudio: !!a,
+  };
+}
+
+function hashName(file, suffix) {
+  const crypto = require('crypto');
+  let st = '';
+  try { const s = fs.statSync(file); st = s.size + ':' + s.mtimeMs; } catch (_) {}
+  return crypto.createHash('md5').update(file + st + suffix).digest('hex').slice(0, 16);
+}
+
+/** Faixa de miniaturas (uma imagem com vários quadros lado a lado) para a timeline. */
+async function thumbStrip(file, duration, count = 10) {
+  const out = path.join(WORK_DIR, hashName(file, 'strip' + count) + '.jpg');
+  if (fs.existsSync(out)) return out;
+  const fpsExpr = duration > 0 ? `fps=${(count / duration).toFixed(6)},` : '';
+  await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-vf', `${fpsExpr}scale=-2:72,tile=${count}x1`, '-frames:v', '1', '-q:v', '5', out], { timeout: 120000 });
+  return out;
+}
+
+/** Imagem da forma de onda de um áudio. */
+async function waveform(file) {
+  const out = path.join(WORK_DIR, hashName(file, 'wave') + '.png');
+  if (fs.existsSync(out)) return out;
+  await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-filter_complex', 'aformat=channel_layouts=mono,showwavespic=s=1600x80:colors=0x5B9BFF:scale=sqrt', '-frames:v', '1', out], { timeout: 120000 });
+  return out;
+}
+
+/** Descobre quais codificadores de placa de vídeo funcionam neste computador. */
+let encoderCache = null;
+async function detectEncoders() {
+  if (encoderCache) return encoderCache;
+  const found = ['libx264'];
+  for (const enc of ['h264_nvenc', 'h264_qsv', 'h264_amf']) {
+    try {
+      await run(FFMPEG, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v', enc, '-frames:v', '3', '-f', 'null', '-'], { timeout: 15000 });
+      found.unshift(enc);
+    } catch (_) { /* não disponível */ }
+  }
+  encoderCache = found;
+  return found;
+}
+
+/** Executa o FFmpeg informando o progresso (0..1). Retorna um objeto com cancel(). */
+function runWithProgress(args, total, onProgress) {
+  const child = spawn(FFMPEG, args, { windowsHide: true });
+  let stderr = '';
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d.toString();
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    for (const line of lines) {
+      const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
+      if (m && total > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / total));
+    }
+  });
+  child.stderr.on('data', (d) => { stderr += d.toString(); if (stderr.length > 200000) stderr = stderr.slice(-100000); });
+  const done = new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else {
+        const e = new Error(code === null ? 'Exportação cancelada.' : 'O FFmpeg encontrou um erro.');
+        e.details = stderr.split('\n').slice(-25).join('\n');
+        e.cancelled = code === null || child.killed;
+        reject(e);
+      }
+    });
+  });
+  return { done, cancel: () => { try { child.kill('SIGKILL'); } catch (_) {} } };
+}
+
+/** Salva só o áudio de um trecho de arquivo (MP3 ou WAV). */
+async function extractAudio(file, inPoint, length, out, format) {
+  const codec = format === 'wav' ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'libmp3lame', '-q:a', '2'];
+  await run(FFMPEG, ['-hide_banner', '-y', '-ss', String(inPoint || 0), '-t', String(length), '-i', file, '-vn', ...codec, out]);
+  return out;
+}
+
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio };

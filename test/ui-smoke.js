@@ -1,0 +1,76 @@
+'use strict';
+/**
+ * Teste rápido da interface: abre o maincut, importa as mídias de teste,
+ * monta uma timeline, exporta e salva capturas de tela.
+ * Uso: npx electron test/ui-smoke.js <pasta-com-midias> <pasta-de-saida>
+ */
+const { app, BrowserWindow } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const [mediaDir, outDir] = process.argv.slice(-2);
+fs.mkdirSync(outDir, { recursive: true });
+const errors = [];
+
+app.on('browser-window-created', (_e, win) => {
+  win.webContents.on('console-message', (_ev, level, msg, line, src) => {
+    if (level >= 2) errors.push(`${msg} (${path.basename(src || '')}:${line})`);
+  });
+  win.webContents.on('did-finish-load', async () => {
+    const shot = async (name) => {
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, name), img.toPNG());
+    };
+    const js = (code) => win.webContents.executeJavaScript(code);
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      win.setSize(1600, 950);
+      await wait(800);
+      await shot('01-vazio.png');
+      const files = ['a.mp4', 'vertical.mp4', 'music.mp3', 'img.png'].map((f) => path.join(mediaDir, f));
+      await js(`MC.importFiles(${JSON.stringify(files.slice(0, 2))}, true)`);
+      await js(`MC.importFiles(${JSON.stringify(files.slice(2))}, false)`);
+      await wait(2500);
+      await js(`(() => {
+        const music = MC.state.project.media.find(m => m.type === 'audio');
+        MC.addMediaToTimeline(music, 0);
+        const img = MC.state.project.media.find(m => m.type === 'image');
+        const c = MC.addMediaToTimeline(img, 1);
+        MC.edit(() => { c.transform.scale = 0.35; c.transform.x = 0.8; c.transform.y = 0.25; c.transform.rotation = 12; c.opacity = 0.8; });
+        document.querySelector('[data-panel="text"]').click();
+      })()`);
+      await wait(300);
+      await js(`document.querySelector('[data-preset="3"]').click()`);
+      await wait(300);
+      await js(`MC.seek(2); MC.zoomFit();`);
+      await wait(1500);
+      await shot('02-timeline.png');
+      // seleciona o primeiro vídeo e abre a aba Ajustes
+      await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); MC.state.selection = new Set([v.id]); MC.emit('selection');
+        MC.edit(() => { v.adjust.saturation = 60; v.audio.denoise = 40; }); document.querySelector('[data-tab="ajustes"]').click(); })()`);
+      await wait(800);
+      await shot('03-ajustes.png');
+      await js(`MC.split()`);
+      await js(`(() => { MC.undo(); MC.redo(); })()`);
+      const state = await js(`({ clips: MC.state.project.clips.length, dur: MC.duration(), canvas: MC.state.project.canvas })`);
+      console.log('estado:', JSON.stringify(state));
+      // exportação pelo mesmo caminho da interface
+      const res = await js(`(async () => {
+        const p = MC.state.project; const { W, H } = MCEngine.outputSize(p.canvas, 720);
+        const textImages = {}; for (const c of p.clips) if (c.type === 'text') textImages[c.id] = MC.renderTextPNG(c, W, H);
+        return window.mc.runExport({ project: MC.clone(p), opts: { W, H, fps: 30, format: 'mp4', quality: 'alta', encoder: 'libx264', output: ${JSON.stringify(path.join(outDir, 'export.mp4'))} }, textImages });
+      })()`);
+      console.log('exportação:', JSON.stringify(res));
+      await js(`MC.openExport()`);
+      await wait(1200);
+      await shot('04-exportar.png');
+    } catch (err) {
+      errors.push('ERRO DO TESTE: ' + err.message);
+    }
+    console.log(errors.length ? 'ERROS NO CONSOLE:\n' + errors.join('\n') : 'Sem erros no console.');
+    win.__allowClose = true;
+    app.exit(errors.length ? 1 : 0);
+  });
+});
+
+require('../main.js');
