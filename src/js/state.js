@@ -16,8 +16,12 @@ MC.PRESETS = {
 
 MC.FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Bahnschrift', 'Calibri', 'Cambria', 'Georgia', 'Impact', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Courier New', 'Comic Sans MS', 'Segoe Script', 'Consolas'];
 
-MC.newProject = () => ({
+MC.newProject = () => {
+  const tl = MC.uid();
+  return {
   version: 1,
+  timelines: [{ id: tl, name: 'Timeline 1' }],
+  activeTimeline: tl,
   name: 'Projeto sem título',
   canvas: { w: 1920, h: 1080, preset: '16:9', bg: '#000000', bgBlur: false, fps: 30, auto: true },
   media: [],
@@ -28,7 +32,8 @@ MC.newProject = () => ({
     { id: MC.uid(), kind: 'audio', name: 'Áudio 1' },
   ],
   clips: [],
-});
+  };
+};
 
 MC.state = {
   project: MC.newProject(),
@@ -41,6 +46,7 @@ MC.state = {
   snap: true,
   visuals: {}, // mediaId -> { strip, wave } (cache, não vai para o arquivo)
   missing: new Set(),
+  previewQuality: (() => { try { return Number(localStorage.getItem('mc.previewQuality')) || 1; } catch (_) { return 1; } })(),
 };
 
 // ---------- eventos ----------
@@ -205,6 +211,15 @@ MC.fmtTime = (t, withFrames) => {
   const cs = Math.floor((t % 1) * 100);
   const base = (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
   return withFrames === false ? base : base + '.' + String(cs).padStart(2, '0');
+};
+
+/** Código de tempo HH:MM:SS:QQ (QQ = quadro dentro do segundo). */
+MC.timecode = (t, fps) => {
+  fps = Math.round(fps || 30);
+  const total = Math.round(Math.max(0, t || 0) * fps);
+  const f = total % fps, s = Math.floor(total / fps);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${p2(Math.floor(s / 3600))}:${p2(Math.floor((s % 3600) / 60))}:${p2(s % 60)}:${p2(f)}`;
 };
 
 MC.fileUrl = (p) => {

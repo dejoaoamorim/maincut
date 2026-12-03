@@ -46,7 +46,7 @@
           ${[24, 25, 30, 60].map((v) => `<option value="${v}" ${opt.fps === v ? 'selected' : ''}>${v} fps</option>`).join('')}</select></div>
         ${opt.format === 'webm' ? '' : `<div class="row"><label>Processar com</label><select data-o="encoder">
           <option value="auto" ${opt.encoder === 'auto' ? 'selected' : ''}>Automático (mais rápido disponível)</option>${encOpts}</select></div>`}`}
-        <p class="hint">Duração: ${MC.fmtTime(MC.duration())}. Sem marca d'água.</p>
+        <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(MC.duration())}. Sem marca d'água.</p>
       </div>
       <footer><button class="secondary" data-x="close">Cancelar</button><button class="primary" data-x="go">${MC_icon('download', 16)} Exportar</button></footer>
     </div>`;
@@ -77,7 +77,8 @@
     const p = S.project;
     const missing = p.clips.some((c) => c.mediaId && S.missing.has(c.mediaId));
     if (missing) { MC.toast('Há arquivos não encontrados no projeto. Localize-os no painel Mídia antes de exportar.', 4500); return; }
-    const output = await window.mc.chooseExport(p.name || 'video', opt.format);
+    const baseName = (p.name || 'video') + (p.timelines && p.timelines.length > 1 ? ' - ' + MC.activeTimelineName() : '');
+    const output = await window.mc.chooseExport(baseName.replace(/[\\/:*?"<>|]/g, '-'), opt.format);
     if (!output) return;
     MC.pause();
     const { W, H } = MCEngine.outputSize(p.canvas, opt.res);

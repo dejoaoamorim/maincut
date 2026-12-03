@@ -15,6 +15,7 @@
 
   function loadProject(project, path) {
     MC.pause();
+    MC.ensureTimelines(project);
     S.project = project;
     S.path = path;
     S.selection.clear();
@@ -173,8 +174,9 @@
     playBtn.innerHTML = MC_icon(S.playing ? 'pause' : 'play', 18);
   }
   function updateTimes() {
-    document.getElementById('timeNow').textContent = MC.fmtTime(S.time);
-    document.getElementById('timeTotal').textContent = MC.fmtTime(MC.duration());
+    const fps = S.project.canvas.fps || 30;
+    document.getElementById('timeNow').textContent = MC.timecode(S.time, fps);
+    document.getElementById('timeTotal').textContent = MC.timecode(MC.duration(), fps);
   }
   function updateButtons() {
     document.querySelector('[data-action="undo"]').disabled = !MC.canUndo();
@@ -215,6 +217,11 @@
     if (await confirmDiscard()) window.mc.closeNow();
   });
   window.mc.on('project:open-path', (p) => openProject(p));
+
+  // ---------- qualidade da prévia ----------
+  const qSel = document.getElementById('previewQuality');
+  qSel.value = String(S.previewQuality);
+  qSel.addEventListener('change', () => { MC.setPreviewQuality(Number(qSel.value)); qSel.blur(); });
 
   // ---------- início ----------
   showName();

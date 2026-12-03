@@ -92,14 +92,21 @@
     if (rw <= 0 || rh <= 0) return;
     const s = Math.min(rw / cv.w, rh / cv.h);
     const cssW = Math.floor(cv.w * s), cssH = Math.floor(cv.h * s);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const q = MC.state.previewQuality || 1; // Total = 1, Metade = 0.5, Um quarto = 0.25
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * q;
     canvas.style.width = cssW + 'px';
     canvas.style.height = cssH + 'px';
-    W = Math.round(cssW * dpr); H = Math.round(cssH * dpr);
+    W = Math.max(2, Math.round(cssW * dpr)); H = Math.max(2, Math.round(cssH * dpr));
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     needsDraw = true;
   }
   new ResizeObserver(layout).observe(wrap);
+  MC.setPreviewQuality = (q) => {
+    MC.state.previewQuality = q;
+    try { localStorage.setItem('mc.previewQuality', String(q)); } catch (_) {}
+    layout();
+  };
+  MC.layoutPreview = layout;
 
   // ---------- elementos de mídia ----------
   function elementFor(clip, media) {
@@ -285,8 +292,34 @@
 
   /** Retângulo (no canvas) do clipe selecionado, para a moldura de seleção e arrastar. */
   let selBox = null;
+  /**
+   * Os vídeos ativos já estão com o quadro certo? Enquanto um vídeo busca o quadro
+   * (depois de pausar, pular ou dividir), não limpamos a tela: fica o último quadro
+   * desenhado em vez de um quadro preto. Depois de 600 ms desenha de qualquer jeito.
+   */
+  let waitingSince = 0;
+  function framesReady(t) {
+    const p = MC.state.project;
+    for (const clip of p.clips) {
+      if (clip.type !== 'video' || t < clip.start || t >= clip.start + clip.length) continue;
+      const track = MC.trackById(clip.trackId);
+      if (!track || track.hidden) continue;
+      const media = MC.mediaById(clip.mediaId);
+      if (!media || MC.state.missing.has(media.id)) continue;
+      const el = els.get(clip.id);
+      if (!el || el.readyState < 2 || el.seeking) return false;
+    }
+    return true;
+  }
+
   function draw() {
     const p = MC.state.project, t = MC.state.time;
+    if (!framesReady(t)) {
+      const now = performance.now();
+      if (!waitingSince) waitingSince = now;
+      if (now - waitingSince < 600) return false;
+    }
+    waitingSince = 0;
     ctx.save();
     ctx.fillStyle = p.canvas.bg || '#000';
     ctx.fillRect(0, 0, W, H);
@@ -324,6 +357,7 @@
     }
     ctx.restore();
     document.getElementById('previewEmpty').style.display = p.clips.length ? 'none' : '';
+    return true;
   }
 
   // ---------- reprodução ----------
@@ -338,7 +372,7 @@
       needsDraw = true;
     }
     syncMedia(MC.state.time);
-    if (needsDraw || MC.state.playing) { draw(); needsDraw = false; }
+    if (needsDraw || MC.state.playing) { if (draw() !== false) needsDraw = false; }
     requestAnimationFrame(tick);
   }
 
@@ -353,6 +387,18 @@
   MC.pause = () => {
     if (!MC.state.playing) return;
     MC.state.playing = false;
+    // para no quadro que o vídeo realmente está mostrando, para não precisar buscar outro
+    const t = MC.state.time;
+    const top = MC.state.project.tracks.filter((tr) => tr.kind === 'video' && !tr.hidden);
+    for (const track of top) {
+      const clip = MC.clipsOn(track.id).find((c) => c.type === 'video' && t >= c.start && t < c.start + c.length);
+      const el = clip && els.get(clip.id);
+      if (el && el.readyState >= 2 && !el.seeking) {
+        const real = clip.start + (el.currentTime - (clip.inPoint || 0)) / (clip.speed || 1);
+        if (Math.abs(real - t) < 0.5) { MC.state.time = MC.clamp(real, clip.start, clip.start + clip.length - 0.001); MC.emit('time'); }
+        break;
+      }
+    }
     for (const el of els.values()) el.pause();
     for (const el of cleanEls.values()) el.pause();
     needsDraw = true;

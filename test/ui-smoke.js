@@ -67,6 +67,33 @@ app.on('browser-window-created', (_e, win) => {
         return window.mc.runExport({ project: MC.clone(p), opts: { W, H, fps: 30, format: 'mp4', quality: 'alta', encoder: 'libx264', output: ${JSON.stringify(path.join(outDir, 'export.mp4'))} }, textImages });
       })()`);
       console.log('exportação:', JSON.stringify(res));
+      // várias timelines: duplicar, criar vazia, trocar, renomear, excluir
+      const tl = await js(`(async () => {
+        const p = () => MC.state.project;
+        const first = p().activeTimeline; const n0 = p().clips.length;
+        MC.duplicateTimeline(first);
+        const copyId = p().activeTimeline; const nCopy = p().clips.length;
+        MC.edit(() => { p().clips.pop(); }); // muda só a cópia
+        MC.newTimeline(); const nEmpty = p().clips.length;
+        MC.switchTimeline(first); const nBack = p().clips.length;
+        MC.renameTimeline(first, 'Versão longa');
+        MC.switchTimeline(copyId); const nCopyAfter = p().clips.length;
+        const json = JSON.parse(JSON.stringify(p()));
+        MC.switchTimeline(first);
+        return { n0, nCopy, nEmpty, nBack, nCopyAfter, abas: p().timelines.map(t => t.name), salvo: json.timelines.length };
+      })()`);
+      console.log('timelines:', JSON.stringify(tl));
+      if (!(tl.n0 === tl.nCopy && tl.nEmpty === 0 && tl.nBack === tl.n0 && tl.nCopyAfter === tl.n0 - 1 && tl.abas.length === 3)) errors.push('timelines com resultado inesperado');
+      // pausa: tempo alinhado ao quadro do vídeo e sem quadro preto
+      await js(`MC.seek(0.5); MC.play()`);
+      await wait(1200);
+      await js(`MC.pause()`);
+      await wait(60);
+      await shot('06-pausa.png');
+      await js(`MC.setPreviewQuality(0.25)`);
+      await wait(400);
+      await shot('07-um-quarto.png');
+      await js(`MC.setPreviewQuality(1)`);
       await js(`MC.openExport()`);
       await wait(1200);
       await shot('04-exportar.png');

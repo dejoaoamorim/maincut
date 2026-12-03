@@ -41,7 +41,9 @@
         </div>
       </div>
       <div id="transport">
-        <span id="timeNow">00:00.00</span>
+        <div class="timecode" title="Tempo do cursor / duração total da timeline">
+          <span id="timeNow" class="tc-now">00:00:00:00</span><span class="tc-total">/ <span id="timeTotal">00:00:00:00</span></span>
+        </div>
         <div class="transport-buttons">
           <button class="icon" data-action="toStart" title="Início (Home)" data-icon="skipBack"></button>
           <button class="icon" data-action="frameBack" title="Quadro anterior (←)" data-icon="chevronLeft"></button>
@@ -49,7 +51,13 @@
           <button class="icon" data-action="frameFwd" title="Próximo quadro (→)" data-icon="chevronRight"></button>
           <button class="icon" data-action="toEnd" title="Fim (End)" data-icon="skipFwd"></button>
         </div>
-        <span id="timeTotal">00:00.00</span>
+        <div class="transport-right">
+          <select id="previewQuality" title="Qualidade da prévia: menor fica mais leve e não muda o arquivo exportado">
+            <option value="1">Total</option>
+            <option value="0.5">Metade</option>
+            <option value="0.25">Um quarto</option>
+          </select>
+        </div>
       </div>
     </section>
 
@@ -57,6 +65,7 @@
   </main>
 
   <section id="timelineArea">
+    <div id="tlTabs"></div>
     <div id="tlToolbar">
       <button class="icon" data-action="split" title="Dividir no cursor (S)" data-icon="scissors"></button>
       <button class="icon" data-action="duplicate" title="Duplicar (Ctrl+D)" data-icon="copy"></button>
@@ -97,6 +106,7 @@
   <script src="js/state.js"></script>
   <script src="js/render.js"></script>
   <script src="js/timeline.js"></script>
+  <script src="js/timelines.js"></script>
   <script src="js/panels.js"></script>
   <script src="js/inspector.js"></script>
   <script src="js/export.js"></script>

@@ -169,12 +169,12 @@
       const act = e.target.closest('[data-mact]');
       if (act && act.dataset.mact === 'add') MC.addMediaToTimeline(m);
       if (act && act.dataset.mact === 'remove') {
-        const used = S.project.clips.filter((c) => c.mediaId === m.id).length;
+        const used = MC.allClips(S.project).filter((c) => c.mediaId === m.id).length;
         if (used) {
-          const r = await window.mc.confirm({ message: `Remover "${m.name}" do projeto?`, detail: `${used} clipe(s) na timeline usam este arquivo e também serão removidos.`, buttons: ['Remover', 'Cancelar'] });
+          const r = await window.mc.confirm({ message: `Remover "${m.name}" do projeto?`, detail: `${used} clipe(s) usam este arquivo e também serão removidos (em todas as timelines).`, buttons: ['Remover', 'Cancelar'] });
           if (r !== 0) return;
         }
-        MC.edit((p) => { p.media = p.media.filter((x) => x.id !== m.id); p.clips = p.clips.filter((c) => c.mediaId !== m.id); });
+        MC.edit((p) => { p.media = p.media.filter((x) => x.id !== m.id); MC.removeMediaEverywhere(p, m.id); });
         renderPanel();
       }
       return;
