@@ -11,7 +11,6 @@
   let W = 0, H = 0; // tamanho interno do canvas (pixels)
   let playStartWall = 0, playStartTime = 0;
   let needsDraw = true;
-  let seekBusy = 0;
 
   // ---------- texto ----------
   function textFont(tx, s) {
@@ -130,7 +129,9 @@
   }
   function cleanup() {
     const ids = new Set(MC.state.project.clips.map((c) => c.id));
-    for (const [id, el] of els) if (!ids.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); els.delete(id); }
+    for (const map of [els, cleanEls]) {
+      for (const [id, el] of map) if (!ids.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); map.delete(id); }
+    }
   }
 
   function fadeGain(clip, local) {
@@ -139,6 +140,59 @@
     if (a.fadeIn > 0 && local < a.fadeIn) g *= local / a.fadeIn;
     if (a.fadeOut > 0 && local > clip.length - a.fadeOut) g *= Math.max(0, (clip.length - local) / a.fadeOut);
     return MC.clamp(g, 0, 1);
+  }
+
+  // ---------- áudio com redução de ruído na prévia ----------
+  // O app gera (uma vez, em segundo plano) o áudio do arquivo já limpo, com os mesmos
+  // filtros da exportação, e toca esse áudio no lugar do original.
+  const clean = new Map(); // "caminho|nível" -> { state: 'loading'|'ready'|'error', file }
+  const cleanEls = new Map(); // clip.id -> HTMLAudioElement do áudio limpo
+  MC.cleanAudioState = (media, level) => {
+    const e = clean.get(media.path + '|' + level);
+    return e ? e.state : null;
+  };
+  function cleanFileFor(media, level) {
+    const key = media.path + '|' + level;
+    let e = clean.get(key);
+    if (!e) {
+      e = { state: 'loading', file: null };
+      clean.set(key, e);
+      MC.emit('cleanaudio');
+      window.mc.denoisePreview(media.path, level)
+        .then((file) => { e.state = 'ready'; e.file = file; })
+        .catch(() => { e.state = 'error'; })
+        .finally(() => { MC.emit('cleanaudio'); needsDraw = true; });
+    }
+    return e.state === 'ready' ? e.file : null;
+  }
+  function cleanElementFor(clip, file) {
+    let el = cleanEls.get(clip.id);
+    if (el && el.dataset.src !== file) { el.pause(); el.removeAttribute('src'); el.load(); cleanEls.delete(clip.id); el = null; }
+    if (!el) {
+      el = document.createElement('audio');
+      el.preload = 'auto';
+      el.src = MC.fileUrl(file);
+      el.dataset.src = file;
+      cleanEls.set(clip.id, el);
+    }
+    return el;
+  }
+
+  /** Leva um elemento de mídia ao ponto certo (tocando ou parado). */
+  function drive(el, clip, active, src, playing) {
+    if (!active) { // pré-carrega o próximo clipe parado no primeiro quadro
+      if (!el.paused) el.pause();
+      if (Math.abs(el.currentTime - (clip.inPoint || 0)) > 0.05 && el.readyState >= 1 && !el.seeking) el.currentTime = clip.inPoint || 0;
+      return;
+    }
+    if (playing) {
+      if (el.playbackRate !== (clip.speed || 1)) el.playbackRate = clip.speed || 1;
+      if (Math.abs(el.currentTime - src) > 0.3 && !el.seeking) el.currentTime = src;
+      if (el.paused) el.play().catch(() => {});
+    } else {
+      if (!el.paused) el.pause();
+      if (Math.abs(el.currentTime - src) > 0.02 && el.readyState >= 1 && !el.seeking) el.currentTime = src;
+    }
   }
 
   /** Mantém cada elemento de mídia no ponto certo. */
@@ -152,29 +206,34 @@
       const track = MC.trackById(clip.trackId);
       const active = t >= clip.start && t < clip.start + clip.length;
       const near = t >= clip.start - 1.5 && t < clip.start + clip.length;
-      if (!active && !near) { const el = els.get(clip.id); if (el && !el.paused) el.pause(); continue; }
-      const el = elementFor(clip, media);
-      const local = Math.max(0, t - clip.start);
-      const src = (clip.inPoint || 0) + local * (clip.speed || 1);
-      const silent = !media.hasAudio || (clip.audio && clip.audio.muted) || (track && track.muted) || (clip.type === 'video' && track && track.hidden && false);
-      el.muted = !!silent || !active;
-      el.volume = fadeGain(clip, local);
-      if (!active) { // pré-carrega o próximo clipe parado no primeiro quadro
-        if (!el.paused) el.pause();
-        if (Math.abs(el.currentTime - (clip.inPoint || 0)) > 0.05 && el.readyState >= 1 && !el.seeking) el.currentTime = clip.inPoint || 0;
+      if (!active && !near) {
+        const el = els.get(clip.id); if (el && !el.paused) el.pause();
+        const ce = cleanEls.get(clip.id); if (ce && !ce.paused) ce.pause();
         continue;
       }
-      if (playing) {
-        if (el.playbackRate !== (clip.speed || 1)) el.playbackRate = clip.speed || 1;
-        if (Math.abs(el.currentTime - src) > 0.3 && !el.seeking) el.currentTime = src;
-        if (el.paused) el.play().catch(() => {});
+      const local = Math.max(0, t - clip.start);
+      const src = (clip.inPoint || 0) + local * (clip.speed || 1);
+      const silent = !media.hasAudio || (clip.audio && clip.audio.muted) || (track && track.muted);
+      const level = !silent && E.noiseLevel(clip.audio);
+      const cleanFile = level ? cleanFileFor(media, level) : null;
+      const gain = fadeGain(clip, local);
+
+      // vídeo (ou o áudio original enquanto o limpo não fica pronto)
+      if (clip.type === 'video' || !cleanFile) {
+        const el = elementFor(clip, media);
+        el.muted = !!silent || !!cleanFile || !active;
+        el.volume = gain;
+        drive(el, clip, active, src, playing);
       } else {
-        if (!el.paused) el.pause();
-        if (Math.abs(el.currentTime - src) > 0.02 && el.readyState >= 1) {
-          if (!el.seeking) el.currentTime = src;
-          else seekBusy = src;
-        }
+        const el = els.get(clip.id); if (el && !el.paused) el.pause();
       }
+      const ce = cleanEls.get(clip.id);
+      if (cleanFile) {
+        const a = cleanElementFor(clip, cleanFile);
+        a.muted = !active;
+        a.volume = gain;
+        drive(a, clip, active, src, playing);
+      } else if (ce && !ce.paused) ce.pause();
     }
   }
 
@@ -295,6 +354,7 @@
     if (!MC.state.playing) return;
     MC.state.playing = false;
     for (const el of els.values()) el.pause();
+    for (const el of cleanEls.values()) el.pause();
     needsDraw = true;
     MC.emit('playstate');
   };

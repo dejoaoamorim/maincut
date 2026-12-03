@@ -175,6 +175,8 @@ ipcMain.handle('audio:extract', async (_e, { file, inPoint, length, baseName }) 
   return r.filePath;
 });
 
+ipcMain.handle('audio:denoise-preview', (_e, file, level) => ff.denoisePreview(file, level));
+
 ipcMain.handle('shell:show', (_e, file) => shell.showItemInFolder(file));
 ipcMain.handle('shell:open', (_e, file) => shell.openPath(file));
 

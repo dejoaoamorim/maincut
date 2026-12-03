@@ -62,6 +62,25 @@ function eqValues(adjust) {
   };
 }
 
+/** Níveis da redução de ruído (os mesmos na prévia e na exportação). */
+const NOISE_LEVELS = {
+  // medido com ruído rosa: leve tira ~11 dB, moderado ~20 dB, intenso ~32 dB, preservando a voz
+  leve: ['highpass=f=60', 'afftdn=nr=10:nf=-25:tn=1'],
+  moderado: ['highpass=f=80', 'afftdn=nr=18:nf=-20:tn=1'],
+  intenso: ['highpass=f=100', 'afftdn=nr=30:nf=-20:tn=1', 'afftdn=nr=15:nf=-20:tn=1'],
+};
+/** Nível do clipe; projetos antigos guardavam uma porcentagem em audio.denoise. */
+function noiseLevel(audio) {
+  const a = audio || {};
+  if (a.noise) return NOISE_LEVELS[a.noise] ? a.noise : null;
+  const d = a.denoise || 0;
+  if (d <= 0) return null;
+  return d < 34 ? 'leve' : d < 67 ? 'moderado' : 'intenso';
+}
+function noiseFilters(level) {
+  return NOISE_LEVELS[level] ? NOISE_LEVELS[level].slice() : [];
+}
+
 function atempoChain(speed) {
   const parts = [];
   let s = speed;
@@ -210,12 +229,11 @@ function buildExport(project, opts) {
     if (au.muted || au.volume === 0) continue;
     const idx = addInput(clip);
     const chain = ['asetpts=PTS-STARTPTS', 'aformat=sample_rates=48000:channel_layouts=stereo'];
+    // a limpeza vem antes da mudança de velocidade, igual ao arquivo da prévia
+    const level = noiseLevel(au);
+    if (level) chain.push(...noiseFilters(level));
     chain.push(...atempoChain(clip.speed || 1));
     chain.push(`atrim=0:${num(clip.length, 4)}`);
-    if (au.denoise > 0) {
-      // 0..100% -> redução de 0 a 40 dB, com piso de ruído estimado automaticamente
-      chain.push(`afftdn=nr=${num(Math.max(1, (au.denoise / 100) * 40), 1)}:nf=-30:tn=1`);
-    }
     if (au.volume != null && au.volume !== 1) chain.push(`volume=${num(au.volume, 3)}`);
     if (au.fadeIn > 0) chain.push(`afade=t=in:st=0:d=${num(Math.min(au.fadeIn, clip.length), 3)}`);
     if (au.fadeOut > 0) {
@@ -276,7 +294,7 @@ function videoEncoderArgs(encoder, quality) {
   }
 }
 
-const api = { buildExport, clipGeometry, outputSize, eqValues, projectDuration, REF_H };
+const api = { buildExport, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCEngine = api; // a interface usa as mesmas contas na prévia
 })();

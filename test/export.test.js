@@ -47,13 +47,13 @@ async function main() {
     clips: [
       { id: 'c1', trackId: 'v1', mediaId: 'm1', type: 'video', start: 0, length: 3, inPoint: 1, speed: 1,
         transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, fit: 'fit' }, adjust: { brightness: 20, contrast: 10, saturation: 30, blur: 0 },
-        audio: { volume: 0.8, fadeIn: 0.5, fadeOut: 0.5, denoise: 50 } },
+        audio: { volume: 0.8, fadeIn: 0.5, fadeOut: 0.5, noise: 'moderado' } },
       { id: 'c2', trackId: 'v1', mediaId: 'm2', type: 'video', start: 3, length: 2, inPoint: 0, speed: 2,
         crop: { l: 0.1, t: 0.1, r: 0.1, b: 0.1 }, transform: { x: 0.5, y: 0.5, scale: 1, rotation: 90, flipH: true, fit: 'fit' }, adjust: { blur: 4 } },
       { id: 'c3', trackId: 'v2', mediaId: 'm4', type: 'image', start: 1, length: 3, inPoint: 0, speed: 1, opacity: 0.6,
         transform: { x: 0.8, y: 0.25, scale: 0.35, rotation: 15, fit: 'fit' } },
       { id: 'c4', trackId: 'tx', type: 'text', start: 0.5, length: 4, inPoint: 0, text: { content: 'Teste' } },
-      { id: 'c5', trackId: 'a1', mediaId: 'm3', type: 'audio', start: 0, length: 5, inPoint: 2, speed: 0.75, audio: { volume: 0.5, fadeOut: 1, denoise: 30 } },
+      { id: 'c5', trackId: 'a1', mediaId: 'm3', type: 'audio', start: 0, length: 5, inPoint: 2, speed: 0.75, audio: { volume: 0.5, fadeOut: 1, noise: 'intenso' } },
     ],
   };
 
@@ -81,6 +81,18 @@ async function main() {
   const px = fs.readFileSync(frame);
   console.log('pixel da imagem sobreposta:', [...px]);
   assert(px[0] > 120 && px[2] < 140, 'imagem sobreposta não apareceu na posição esperada');
+
+  // áudio limpo da prévia, nos três níveis
+  for (const level of ['leve', 'moderado', 'intenso']) {
+    const clean = await ff.denoisePreview(F('music.mp3'), level);
+    const ci = await ff.probe(clean);
+    console.log(`prévia sem ruído (${level}): ${ci.duration.toFixed(2)}s`);
+    assert(Math.abs(ci.duration - 8) < 0.2);
+  }
+  // projeto antigo com porcentagem continua funcionando
+  const { noiseLevel } = require('../engine/exportBuilder');
+  assert.strictEqual(noiseLevel({ denoise: 50 }), 'moderado');
+  assert.strictEqual(noiseLevel({ noise: '' }), null);
 
   const encoders = await ff.detectEncoders();
   console.log('codificadores disponíveis:', encoders.join(', '));

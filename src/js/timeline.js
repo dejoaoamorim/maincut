@@ -52,7 +52,8 @@
     else label = MC.escape(media ? media.name : '?');
     const badges = [];
     if ((clip.speed || 1) !== 1) badges.push(`${clip.speed}x`);
-    if (clip.audio && clip.audio.denoise > 0 && media && media.hasAudio && !clip.audio.muted) badges.push('ruído');
+    const nl = clip.audio && MCEngine.noiseLevel(clip.audio);
+    if (nl && media && media.hasAudio && !clip.audio.muted) badges.push('ruído ' + nl);
     if (clip.audio && clip.audio.muted && media && media.hasAudio) badges.push('sem som');
     if (clip.audio && clip.audio.fadeIn > 0) inner += `<div class="fade in" style="width:${px(clip.audio.fadeIn)}px"></div>`;
     if (clip.audio && clip.audio.fadeOut > 0) inner += `<div class="fade out" style="width:${px(clip.audio.fadeOut)}px"></div>`;

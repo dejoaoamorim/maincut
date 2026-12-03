@@ -8,7 +8,7 @@
 - **Timeline com várias trilhas** de vídeo, áudio e texto: arrastar, aparar pelas bordas, dividir (`S`), duplicar, repetir (loop), excluir, desfazer e refazer, ímã nas bordas, zoom e seleção por retângulo.
 - **Vídeo:** ajustar ou preencher o quadro, posição, escala, girar (qualquer ângulo ou 90°), espelhar, opacidade, recortar (crop) e velocidade de 0,25x a 4x.
 - **Ajustes básicos de imagem:** brilho, contraste, saturação e desfoque.
-- **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído**, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
+- **Áudio:** volume até 200%, fade de entrada e de saída, **redução de ruído em três níveis (Leve, Moderado, Intenso) que já toca na prévia**, **separar o áudio do vídeo** na timeline ou salvar como MP3 ou WAV.
 - **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo. Para posicionar, é só arrastar na prévia.
 - **Tela:** 16:9, 9:16, 1:1, 4:5, 4:3 ou o formato original do vídeo, além de cor de fundo e desfoque de fundo.
 - **Exportar** em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.

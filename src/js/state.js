@@ -169,7 +169,7 @@ MC.makeClip = (type, media, trackId, start, extra) => {
     crop: { l: 0, t: 0, r: 0, b: 0 },
     opacity: 1,
     adjust: { brightness: 0, contrast: 0, saturation: 0, blur: 0 },
-    audio: { volume: 1, fadeIn: 0, fadeOut: 0, denoise: 0, muted: false },
+    audio: { volume: 1, fadeIn: 0, fadeOut: 0, noise: '', muted: false },
   };
   if (type === 'text') {
     clip.text = MC.defaultText();

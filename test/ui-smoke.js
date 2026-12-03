@@ -47,9 +47,15 @@ app.on('browser-window-created', (_e, win) => {
       await shot('02-timeline.png');
       // seleciona o primeiro vídeo e abre a aba Ajustes
       await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); MC.state.selection = new Set([v.id]); MC.emit('selection');
-        MC.edit(() => { v.adjust.saturation = 60; v.audio.denoise = 40; }); document.querySelector('[data-tab="ajustes"]').click(); })()`);
+        MC.edit(() => { v.adjust.saturation = 60; v.audio.noise = 'moderado'; }); document.querySelector('[data-tab="ajustes"]').click(); })()`);
       await wait(800);
       await shot('03-ajustes.png');
+      await js(`document.querySelector('[data-tab="audio"]').click()`);
+      await wait(2500);
+      await shot('05-ruido.png');
+      const nr = await js(`(() => { const v = MC.state.project.clips.find(c => c.type === 'video'); return MC.cleanAudioState(MC.mediaById(v.mediaId), 'moderado'); })()`);
+      console.log('prévia sem ruído:', nr);
+      if (nr !== 'ready') errors.push('áudio limpo da prévia não ficou pronto: ' + nr);
       await js(`MC.split()`);
       await js(`(() => { MC.undo(); MC.redo(); })()`);
       const state = await js(`({ clips: MC.state.project.clips.length, dur: MC.duration(), canvas: MC.state.project.canvas })`);

@@ -26,7 +26,6 @@
     volume: { get: (c) => c.audio.volume * 100, set: (c, v) => (c.audio.volume = v / 100), fmt: pct, min: 0, max: 200, step: 1 },
     fadeIn: { get: (c) => c.audio.fadeIn, set: (c, v) => (c.audio.fadeIn = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
     fadeOut: { get: (c) => c.audio.fadeOut, set: (c, v) => (c.audio.fadeOut = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
-    denoise: { get: (c) => c.audio.denoise, set: (c, v) => (c.audio.denoise = v), fmt: pct, min: 0, max: 100, step: 1 },
     textSize: { get: (c) => c.text.size, set: (c, v) => (c.text.size = Math.max(6, v)), fmt: (v) => Math.round(v), min: 12, max: 300, step: 1 },
     strokeWidth: { get: (c) => c.text.strokeWidth, set: (c, v) => (c.text.strokeWidth = v), fmt: (v) => Math.round(v), min: 0, max: 20, step: 1 },
     bgOpacity: { get: (c) => (c.text.bgOpacity == null ? 1 : c.text.bgOpacity) * 100, set: (c, v) => (c.text.bgOpacity = v / 100), fmt: pct, min: 0, max: 100, step: 1 },
@@ -84,13 +83,26 @@
       <p class="hint">Duração na timeline: <b>${MC.fmtTime(c.length)}</b>. A velocidade muda a duração do clipe; o som acompanha sem ficar fino ou grosso.</p></div>`;
   }
 
+  const NOISE = [['', 'Desligado'], ['leve', 'Leve'], ['moderado', 'Moderado'], ['intenso', 'Intenso']];
+  function noiseButtons(c, media) {
+    const level = MCEngine.noiseLevel(c.audio) || '';
+    let status = 'Remove chiado, zumbido, vento e barulho de fundo. Leve preserva mais o ambiente; Intenso limpa mais, bom para voz.';
+    if (level && !c.audio.muted) {
+      const st = MC.cleanAudioState(media, level);
+      if (st === 'ready') status = '<span style="color:var(--ok)">●</span> A prévia já toca com o ruído reduzido.';
+      else if (st === 'error') status = 'Não foi possível preparar a prévia sem ruído. A exportação aplica a redução normalmente.';
+      else status = 'Preparando o áudio limpo para a prévia… Enquanto isso, você ouve o original.';
+    }
+    return `<div class="row"><div class="btn-group">${NOISE.map(([k, l]) => `<button data-act="noise:${k}" class="${level === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
+      <p class="hint">${status}</p>`;
+  }
+
   function audioSection(c, media) {
     if (!media || !media.hasAudio) return `<div class="section"><p class="hint">Este clipe não tem som.</p></div>`;
     const isVideo = c.type === 'video';
     return `<div class="section"><h4>Volume</h4>${sw('muted', 'Silenciar', c.audio.muted)}${slider('volume', 'Volume', c)}</div>
       <div class="section"><h4>Fades</h4>${slider('fadeIn', 'Entrada', c)}${slider('fadeOut', 'Saída', c)}</div>
-      <div class="section"><h4>Redução de ruído</h4>${slider('denoise', 'Intensidade', c)}
-        <p class="hint">Remove chiado, vento e barulho de fundo. Aplicada na exportação: na prévia você ouve o som original.</p></div>
+      <div class="section"><h4>Redução de ruído</h4>${noiseButtons(c, media)}</div>
       <div class="section"><h4>Separar áudio</h4>
         ${isVideo ? `<button class="action-btn" data-act="detach">${MC_icon('audioSplit', 15)} Separar áudio na timeline</button>` : ''}
         <button class="action-btn" data-act="saveAudio">${MC_icon('download', 15)} Salvar áudio como MP3 ou WAV</button></div>`;
@@ -241,6 +253,7 @@
       case 'resetFrame': MC.edit(() => { Object.assign(c.transform, { x: 0.5, y: c.type === 'text' ? c.transform.y : 0.5, scale: 1, rotation: 0, flipH: false, flipV: false }); }); break;
       case 'resetAdjust': MC.edit(() => { c.adjust = { brightness: 0, contrast: 0, saturation: 0, blur: 0 }; }); break;
       case 'speed': setSpeed(c, Number(arg)); break;
+      case 'noise': MC.edit(() => { c.audio.noise = arg || ''; delete c.audio.denoise; }); break;
       case 'bold': MC.edit(() => { c.text.bold = !c.text.bold; }); break;
       case 'italic': MC.edit(() => { c.text.italic = !c.text.italic; }); break;
       case 'align': MC.edit(() => { c.text.align = arg; }); break;
@@ -278,6 +291,7 @@
 
   MC.on('selection', render);
   MC.on('project', render);
+  MC.on('cleanaudio', () => { if (tab === 'audio') render(); });
   MC.on('change', (d) => { if (!(d && d.live)) render(); });
   MC.on('focusText', () => {
     const c = current();
