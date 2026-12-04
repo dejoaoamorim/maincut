@@ -1,5 +1,8 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.4.2**
+- Suporte do menu Sobre envia direto pelo Web3Forms
+
 **Novidades da 0.4.1**
 - A onda do áudio dos vídeos fica numa faixa própria, colada embaixo das miniaturas
 - Suporte (menu Sobre): mostra o motivo quando o envio falha e oferece enviar pelo programa de e-mail

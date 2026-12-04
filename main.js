@@ -70,7 +70,7 @@ ipcMain.handle('app:version', () => require('./package.json').version);
 // e-mail do João. Sem a chave, tenta o FormSubmit. Se nada der certo, o app oferece abrir
 // o programa de e-mail do usuário com a mensagem pronta.
 const SUPPORT_EMAIL = 'dejoaoamorim@gmail.com';
-const WEB3FORMS_KEY = '';
+const WEB3FORMS_KEY = '11466e4b-1815-4008-9ec0-e25d3d99153c';
 function supportText(email) { return `João, um usuário precisa de ajuda, o endereço de e-mail dele é ${email}`; }
 ipcMain.handle('support:request', async (_e, email, version) => {
   const clean = String(email || '').trim().slice(0, 200);
