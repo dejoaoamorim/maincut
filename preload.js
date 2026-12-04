@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('mc', {
   closeNow: () => invoke('app:close-now'),
   version: () => invoke('app:version'),
   supportRequest: (email, version) => invoke('support:request', email, version),
+  supportMail: (email) => invoke('support:mail', email),
   encoders: () => invoke('export:encoders'),
   chooseExport: (name, format) => invoke('export:choose', name, format),
   runExport: (payload) => invoke('export:run', payload),

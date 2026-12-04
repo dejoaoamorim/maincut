@@ -167,9 +167,17 @@
     msg.className = 'hint'; msg.textContent = 'Enviando…';
     const r = await window.mc.supportRequest(email, version).catch(() => ({ ok: false }));
     btn.disabled = false;
-    if (r && r.ok) { msg.textContent = 'Recebemos o seu pedido. Vamos responder no seu e-mail.'; input.value = ''; }
-    else { msg.className = 'hint warn'; msg.textContent = 'Não foi possível enviar agora. Confira a internet e tente de novo.'; }
+    if (r && r.ok) { msg.textContent = 'Recebemos o seu pedido. Vamos responder no seu e-mail.'; input.value = ''; return; }
+    msg.className = 'hint warn';
+    msg.innerHTML = (r && r.offline ? 'Sem conexão com o servidor de suporte.' : 'O servidor de suporte recusou o envio' + (r && r.message ? ` (${MC.escape(r.message.slice(0, 160))})` : '') + '.')
+      + ' <a href="#" data-ab="mail" style="color:#8fb8ff">Enviar pelo seu programa de e-mail</a>';
   }
+  root.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-ab="mail"]');
+    if (!a) return;
+    e.preventDefault();
+    window.mc.supportMail((document.getElementById('supportEmail') || {}).value || '');
+  });
 
   // =====================================================================
   // Copiar e colar clipes na timeline (Ctrl+C / Ctrl+V)

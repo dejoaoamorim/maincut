@@ -65,30 +65,35 @@ ipcMain.handle('app:pending-file', () => { const f = pendingOpenFile; pendingOpe
 ipcMain.handle('app:close-now', () => { if (win) { win.__allowClose = true; win.close(); } });
 ipcMain.handle('app:version', () => require('./package.json').version);
 
-// ---------- suporte: o pedido chega no e-mail do João (serviço FormSubmit) ----------
+// ---------- suporte: o pedido chega no e-mail do João ----------
+// Web3Forms (feito para envio por apps): a chave de acesso é criada em web3forms.com com o
+// e-mail do João. Sem a chave, tenta o FormSubmit. Se nada der certo, o app oferece abrir
+// o programa de e-mail do usuário com a mensagem pronta.
 const SUPPORT_EMAIL = 'dejoaoamorim@gmail.com';
+const WEB3FORMS_KEY = '';
+function supportText(email) { return `João, um usuário precisa de ajuda, o endereço de e-mail dele é ${email}`; }
 ipcMain.handle('support:request', async (_e, email, version) => {
   const clean = String(email || '').trim().slice(0, 200);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) return { ok: false };
+  const ver = 'maincut ' + (version || require('./package.json').version) + ' · ' + process.platform;
+  const payload = { subject: 'maincut: um usuário precisa de ajuda', message: supportText(clean), email: clean, versao: ver };
+  const url = WEB3FORMS_KEY ? 'https://api.web3forms.com/submit' : 'https://formsubmit.co/ajax/' + SUPPORT_EMAIL;
+  const body = WEB3FORMS_KEY
+    ? { access_key: WEB3FORMS_KEY, from_name: 'maincut', ...payload }
+    : { _subject: payload.subject, _template: 'basic', _captcha: 'false', _replyto: clean, mensagem: payload.message, email: clean, versao: ver };
   try {
-    const res = await net.fetch('https://formsubmit.co/ajax/' + SUPPORT_EMAIL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        _subject: 'maincut: um usuário precisa de ajuda',
-        _template: 'basic',
-        _captcha: 'false',
-        _replyto: clean,
-        mensagem: `João, um usuário precisa de ajuda, o endereço de e-mail dele é ${clean}`,
-        email: clean,
-        versao: 'maincut ' + (version || app.getVersion()) + ' · ' + process.platform,
-      }),
-    });
+    const res = await net.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
-    return { ok: res.ok && String(data.success) !== 'false', message: data.message || '' };
+    const msg = String(data.message || '');
+    const activation = /activat|ativa/i.test(msg); // FormSubmit: primeiro envio pede ativação por e-mail
+    return { ok: (res.ok && String(data.success) !== 'false') || activation, message: msg || `HTTP ${res.status}` };
   } catch (err) {
-    return { ok: false, message: err.message };
+    return { ok: false, offline: true, message: err.message };
   }
+});
+ipcMain.handle('support:mail', (_e, email) => {
+  const q = `subject=${encodeURIComponent('maincut: pedido de ajuda')}&body=${encodeURIComponent(supportText(String(email || '').trim()))}`;
+  return shell.openExternal(`mailto:${SUPPORT_EMAIL}?${q}`);
 });
 
 ipcMain.handle('dialog:open-media', async () => {

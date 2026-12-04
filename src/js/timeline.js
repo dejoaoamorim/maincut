@@ -1,7 +1,8 @@
 'use strict';
 /* maincut — timeline com várias trilhas: arrastar, aparar, dividir, ímã, zoom */
 (function () {
-  const TRACK_H = { video: 64, audio: 52, text: 40 };
+  const TRACK_H = { video: 80, audio: 52, text: 40 };
+  const WAVE_H = 20; // faixa do áudio colada embaixo do vídeo
   const scroll = document.getElementById('tlScroll');
   const content = document.getElementById('tlContent');
   const ruler = document.getElementById('ruler');
@@ -40,12 +41,16 @@
     let label = '';
     const fullW = media && media.duration ? px(media.duration / (clip.speed || 1)) : 0;
     const offX = media ? -px((clip.inPoint || 0) / (clip.speed || 1)) : 0;
+    const waveBelow = clip.type === 'video' && media && media.hasAudio;
     if (clip.type === 'video' && vis.strip) {
-      style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:${fullW}px 100%;background-position:${offX}px 0;`;
+      style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:${fullW}px ${waveBelow ? `calc(100% - ${WAVE_H}px)` : '100%'};background-position:${offX}px 0;`;
     } else if (clip.type === 'image' && vis.strip) {
       style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:auto 100%;`;
     }
-    if ((clip.type === 'video' || clip.type === 'audio') && vis.wave && media.hasAudio) {
+    if (waveBelow) {
+      // vídeo com som: a onda fica numa faixa própria, embaixo das miniaturas
+      inner += `<div class="wave below" style="height:${WAVE_H}px;${vis.wave ? `background-image:url('${MC.fileUrl(vis.wave)}');background-size:${fullW}px 100%;background-position:${offX}px 0` : ''}"></div>`;
+    } else if (clip.type === 'audio' && vis.wave && media.hasAudio) {
       inner += `<div class="wave" style="background-image:url('${MC.fileUrl(vis.wave)}');background-size:${fullW}px 100%;background-position:${offX}px 0"></div>`;
     }
     if (clip.type === 'text') label = MC.escape((clip.text.content || '').split('\n')[0] || 'Texto');
@@ -69,7 +74,7 @@
     if (clip.anim && ((clip.anim.in && clip.anim.in.type !== 'none') || (clip.anim.out && clip.anim.out.type !== 'none')) && clip.type === 'image') badges.push('animação');
     if (clip.audio && clip.audio.fadeIn > 0) inner += `<div class="fade in" style="width:${px(clip.audio.fadeIn)}px"></div>`;
     if (clip.audio && clip.audio.fadeOut > 0) inner += `<div class="fade out" style="width:${px(clip.audio.fadeOut)}px"></div>`;
-    return `<div class="clip ${clip.type}${sel}${muted}" data-id="${clip.id}" style="${style}">${inner}
+    return `<div class="clip ${clip.type}${sel}${muted}${waveBelow ? ' has-wave' : ''}" data-id="${clip.id}" style="${style}">${inner}
       <div class="label">${label}${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>
       <div class="handle l" data-edge="l"></div><div class="handle r" data-edge="r"></div></div>`;
   }
