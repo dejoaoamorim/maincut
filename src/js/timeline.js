@@ -42,6 +42,13 @@
     const fullW = media && media.duration ? px(media.duration / (clip.speed || 1)) : 0;
     const offX = media ? -px((clip.inPoint || 0) / (clip.speed || 1)) : 0;
     const waveBelow = clip.type === 'video' && media && media.hasAudio;
+    // a onda cresce ou encolhe com o volume (a imagem usa escala de raiz quadrada) e some nos fades
+    const au = clip.audio || {};
+    const gain = Math.sqrt(MC.clamp(au.volume == null ? 1 : au.volume, 0, 2));
+    const cw = Math.max(4, px(clip.length));
+    const fi = Math.min(cw, px(au.fadeIn || 0)), fo = Math.min(cw, px(au.fadeOut || 0));
+    const fadeMask = fi > 0.5 || fo > 0.5 ? `-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 ${fi.toFixed(1)}px,#000 ${(cw - fo).toFixed(1)}px,transparent ${cw}px);` : '';
+    const waveBg = (url) => `background-image:url('${url}');background-size:${fullW}px ${(gain * 100).toFixed(1)}%;background-position:${offX}px center;${fadeMask}`;
     if (clip.type === 'video' && vis.strip) {
       style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:${fullW}px ${waveBelow ? `calc(100% - ${WAVE_H}px)` : '100%'};background-position:${offX}px 0;`;
     } else if (clip.type === 'image' && vis.strip) {
@@ -49,9 +56,9 @@
     }
     if (waveBelow) {
       // vídeo com som: a onda fica numa faixa própria, embaixo das miniaturas
-      inner += `<div class="wave below" style="height:${WAVE_H}px;${vis.wave ? `background-image:url('${MC.fileUrl(vis.wave)}');background-size:${fullW}px 100%;background-position:${offX}px 0` : ''}"></div>`;
+      inner += `<div class="wave below" style="height:${WAVE_H}px">${vis.wave ? `<div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div>` : ''}</div>`;
     } else if (clip.type === 'audio' && vis.wave && media.hasAudio) {
-      inner += `<div class="wave" style="background-image:url('${MC.fileUrl(vis.wave)}');background-size:${fullW}px 100%;background-position:${offX}px 0"></div>`;
+      inner += `<div class="wave"><div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div></div>`;
     }
     if (clip.type === 'text') label = MC.escape((clip.text.content || '').split('\n')[0] || 'Texto');
     else if (clip.type === 'shape') label = 'Forma';
@@ -590,15 +597,18 @@
 
   // ---------- redimensionar a área da timeline ----------
   const area = document.getElementById('timelineArea');
-  area.addEventListener('pointerdown', (e) => {
-    const r = area.getBoundingClientRect();
-    if (e.clientY > r.top + 4) return;
-    const startY = e.clientY, startH = r.height;
+  const grip = document.getElementById('resizeTimeline');
+  grip.addEventListener('dblclick', () => document.body.style.removeProperty('--tl-h'));
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const startY = e.clientY, startH = area.getBoundingClientRect().height;
+    grip.classList.add('drag');
+    document.body.style.cursor = 'ns-resize';
     const move = (ev) => {
       const h = MC.clamp(startH - (ev.clientY - startY), 180, window.innerHeight - 320);
       document.body.style.setProperty('--tl-h', h + 'px');
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    const up = () => { grip.classList.remove('drag'); document.body.style.cursor = ''; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   });

@@ -1,7 +1,7 @@
 {
   "name": "maincut",
   "productName": "maincut",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "maincut — editor de vídeo rápido e intuitivo para Windows",
   "main": "main.js",
   "author": "João Amorim",

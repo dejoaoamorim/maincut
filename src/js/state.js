@@ -28,7 +28,6 @@ MC.newProject = () => {
   media: [],
   tracks: [
     { id: MC.uid(), kind: 'text', name: 'Texto 1' },
-    { id: MC.uid(), kind: 'video', name: 'Vídeo 2' },
     { id: MC.uid(), kind: 'video', name: 'Vídeo 1' },
     { id: MC.uid(), kind: 'audio', name: 'Áudio 1' },
   ],
