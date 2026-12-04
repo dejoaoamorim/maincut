@@ -16,6 +16,7 @@ const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interfac
 // módulo de efeitos: require no Node, window.MCEffects na interface
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 const TR = () => (typeof module !== 'undefined' && module.exports ? require('./transitions') : window.MCTrans);
+const AREAS = () => (typeof module !== 'undefined' && module.exports ? require('./areas') : window.MCAreas);
 const LUT = () => (typeof module !== 'undefined' && module.exports ? require('./lut') : window.MCLut);
 
 function even(n) {
@@ -230,8 +231,17 @@ function buildExport(project, opts) {
             const base = flush();
             const sigma = Math.max(1, ((ar.strength == null ? 50 : ar.strength) / 100) * 40 * (chPx / REF_H) * 1.5);
             filters.push(`[${base}]split=2[${base}m][${base}r]`);
-            filters.push(`[${base}r]crop=w=iw*${num(aw)}:h=ih*${num(ah)}:x=iw*${num(ax)}:y=ih*${num(ay)},gblur=sigma=${num(sigma, 2)}[${base}b]`);
-            filters.push(`[${base}m][${base}b]overlay=x=main_w*${num(ax)}:y=main_h*${num(ay)}[${base}a${ai}]`);
+            if (ar.track && ar.track.kf && ar.track.kf.length > 1 && m.type !== 'image') {
+              // a área segue o objeto: posição em função do tempo do quadro (t), mesma conta da prévia
+              const shift = (mo.pre || mo.post) ? (mo.pre || 0) : 0;
+              const ex = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 1, clip.inPoint || 0, speed, shift);
+              const ey = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 2, clip.inPoint || 0, speed, shift);
+              filters.push(`[${base}r]crop=w=iw*${num(aw)}:h=ih*${num(ah)}:x='iw*${ex}':y='ih*${ey}',gblur=sigma=${num(sigma, 2)}[${base}b]`);
+              filters.push(`[${base}m][${base}b]overlay=x='main_w*${ex}':y='main_h*${ey}'[${base}a${ai}]`);
+            } else {
+              filters.push(`[${base}r]crop=w=iw*${num(aw)}:h=ih*${num(ah)}:x=iw*${num(ax)}:y=ih*${num(ay)},gblur=sigma=${num(sigma, 2)}[${base}b]`);
+              filters.push(`[${base}m][${base}b]overlay=x=main_w*${num(ax)}:y=main_h*${num(ay)}[${base}a${ai}]`);
+            }
             cur = `[${base}a${ai}]`;
           }
         });

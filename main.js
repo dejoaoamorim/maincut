@@ -77,6 +77,33 @@ ipcMain.handle('auto:code-command', () => auto().claudeCodeCommand());
 ipcMain.handle('auto:copy', (_e, text) => { require('electron').clipboard.writeText(String(text || '')); return true; });
 ipcMain.handle('media:silences', (_e, file, opts) => require('./engine/silence').findSilences(ff.FFMPEG, file, opts));
 
+// ---------- área que segue o objeto (rastreamento num processo à parte) ----------
+let trackJob = null;
+ipcMain.handle('area:track', (_e, job) => new Promise((resolve) => {
+  if (trackJob) return resolve({ error: 'Já existe um rastreamento em andamento.' });
+  const jobFile = path.join(ff.WORK_DIR, `rastreio-${Date.now()}.json`);
+  fs.writeFileSync(jobFile, JSON.stringify({ ...job, ffmpeg: ff.FFMPEG }));
+  const child = require('child_process').fork(path.join(__dirname, 'engine', 'tracker-worker.js'), [jobFile], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true,
+  });
+  trackJob = child;
+  let result = null, err = '';
+  child.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+  child.on('message', (m) => {
+    if (m.type === 'progress' && win) win.webContents.send('area:progress', m.p);
+    if (m.type === 'done') result = m.kf;
+    if (m.type === 'error') err += '\n' + m.message;
+  });
+  child.on('exit', () => {
+    trackJob = null;
+    fs.rm(jobFile, { force: true }, () => {});
+    if (result) resolve({ kf: result });
+    else if (child.__cancelled) resolve({ cancelled: true });
+    else resolve({ error: err.trim().split('\n').pop() || 'o rastreamento falhou' });
+  });
+}));
+ipcMain.handle('area:track-cancel', () => { if (trackJob) { trackJob.__cancelled = true; trackJob.kill(); } });
+
 // ---------- gravar tela, câmera e microfone ----------
 app.whenReady().then(() => {
   const { session, desktopCapturer } = require('electron');
@@ -554,23 +581,62 @@ ipcMain.handle('video:stabilize-cancel', () => { if (stabJob) stabJob.cancel(); 
 // ---------- modelos de GC ----------
 const templatesDir = () => { const d = path.join(app.getPath('userData'), 'modelos'); fs.mkdirSync(d, { recursive: true }); return d; };
 const safeId = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, '');
-ipcMain.handle('templates:list', () => {
+// pasta compartilhada da equipe (rede ou Google Drive sincronizado): todos os maincut leem e salvam nela
+const sharedCfgFile = () => path.join(app.getPath('userData'), 'modelos-pasta.json');
+const sharedDir = () => { try { const d = JSON.parse(fs.readFileSync(sharedCfgFile(), 'utf8')).dir; return d && fs.existsSync(d) ? d : null; } catch (_) { return null; } };
+function readTemplatesFrom(dir, shared) {
   const out = [];
-  for (const f of fs.readdirSync(templatesDir())) {
-    if (!f.endsWith('.json')) continue;
-    try { out.push(JSON.parse(fs.readFileSync(path.join(templatesDir(), f), 'utf8'))); } catch (_) { /* arquivo corrompido: ignora */ }
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch (_) { return out; }
+  for (const f of files) {
+    const file = path.join(dir, f);
+    try {
+      if (f.endsWith('.json')) {
+        const t = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (t && t.group) out.push(shared ? { ...t, shared: true } : t);
+      } else if (shared && f.endsWith('.gcpack')) {
+        // um pacote solto na pasta também vale: cada modelo dele aparece para a equipe
+        const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
+        for (const t of pack.templates || []) if (t && t.group) out.push({ ...t, id: 'p-' + safeId(f) + '-' + safeId(t.id), shared: true, readOnly: true });
+      }
+    } catch (_) { /* arquivo corrompido ou ainda sincronizando: ignora */ }
   }
+  return out;
+}
+ipcMain.handle('templates:list', () => {
+  const out = readTemplatesFrom(templatesDir(), false);
+  const sd = sharedDir();
+  if (sd) out.push(...readTemplatesFrom(sd, true));
   return out.sort((a, b) => (a.created || 0) - (b.created || 0));
 });
-ipcMain.handle('templates:save', (_e, tpl) => {
-  fs.writeFileSync(path.join(templatesDir(), safeId(tpl.id) + '.json'), JSON.stringify(tpl));
+ipcMain.handle('templates:save', (_e, tpl, toShared) => {
+  const dir = toShared ? sharedDir() : templatesDir();
+  if (!dir) throw new Error('A pasta da equipe não está disponível.');
+  const { shared, readOnly, ...clean } = tpl;
+  fs.writeFileSync(path.join(dir, safeId(tpl.id) + '.json'), JSON.stringify(clean));
   return true;
 });
-ipcMain.handle('templates:delete', (_e, id) => {
-  const f = path.join(templatesDir(), safeId(id) + '.json');
+ipcMain.handle('templates:delete', (_e, id, fromShared) => {
+  const dir = fromShared ? sharedDir() : templatesDir();
+  if (!dir) return false;
+  const f = path.join(dir, safeId(id) + '.json');
   if (fs.existsSync(f)) fs.unlinkSync(f);
   return true;
 });
+ipcMain.handle('templates:shared-get', () => {
+  let dir = null;
+  try { dir = JSON.parse(fs.readFileSync(sharedCfgFile(), 'utf8')).dir || null; } catch (_) {}
+  return { dir, available: !!(dir && fs.existsSync(dir)) };
+});
+ipcMain.handle('templates:shared-choose', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Pasta de modelos da equipe', properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Usar esta pasta' });
+  if (r.canceled) return null;
+  const dir = r.filePaths[0];
+  try { fs.accessSync(dir, fs.constants.W_OK); } catch (_) { return { dir, readOnlyFolder: true }; }
+  fs.writeFileSync(sharedCfgFile(), JSON.stringify({ dir }));
+  return { dir };
+});
+ipcMain.handle('templates:shared-clear', () => { fs.rmSync(sharedCfgFile(), { force: true }); return true; });
 ipcMain.handle('templates:export', async (_e, templates, name) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Exportar modelos de GC',

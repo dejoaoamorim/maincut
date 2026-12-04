@@ -275,6 +275,49 @@
 
   // ---------- grupos ----------
   /** Aplica a transformação do grupo: as camadas usam coordenadas como se o grupo estivesse no centro. */
+  /**
+   * Moldura do GC: um GC feito para um formato (group.design, ex. 1920x1080) é desenhado numa
+   * moldura desse formato, encaixada na tela atual. A moldura mantém a posição relativa do
+   * conteúdo: uma tarja no terço de baixo continua embaixo; um selo no canto continua no canto.
+   * Mesmo formato (ou GC antigo, sem design): a moldura é a própria tela.
+   */
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  const FIT_MARGIN = 0.06;
+  function groupFrame(group, Wd, Hd) {
+    const d = group.design;
+    if (!d || !d.w || !d.h || group.fit === 'off') return { ox: 0, oy: 0, w: Wd, h: Hd };
+    const da = d.w / d.h, ca = Wd / Hd;
+    if (Math.abs(ca - da) / da < 0.02) return { ox: 0, oy: 0, w: Wd, h: Hd };
+    // caixa do conteúdo no formato original (0..1), medida uma vez por versão das camadas
+    if (!Object.prototype.hasOwnProperty.call(group, '__fit')) Object.defineProperty(group, '__fit', { value: {}, enumerable: false, writable: true });
+    const cache = group.__fit;
+    const key = d.w + 'x' + d.h + '|' + JSON.stringify((group.layers || []).map((l) => [l.transform, l.text, l.shape, l.mediaId]));
+    if (cache.key !== key) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const l of group.layers || []) {
+        const b = MC.graphicBox(measureCtx, l, d.w, d.h);
+        const cs = Math.abs(Math.cos(b.rad)), sn = Math.abs(Math.sin(b.rad));
+        const hw = (b.w * cs + b.h * sn) / 2, hh = (b.w * sn + b.h * cs) / 2;
+        x0 = Math.min(x0, b.cx - hw); x1 = Math.max(x1, b.cx + hw); y0 = Math.min(y0, b.cy - hh); y1 = Math.max(y1, b.cy + hh);
+      }
+      if (!isFinite(x0)) { x0 = 0; x1 = d.w; y0 = 0; y1 = d.h; }
+      Object.assign(cache, { key, x0: x0 / d.w, x1: x1 / d.w, y0: y0 / d.h, y1: y1 / d.h });
+    }
+    const { x0, x1, y0, y1 } = cache;
+    const cwn = Math.max(1e-3, x1 - x0), chn = Math.max(1e-3, y1 - y0);
+    // maior tamanho que cabe dentro das margens, nunca maior que o GC sem ajuste (altura da tela)
+    const m = FIT_MARGIN;
+    const sc = Math.min(1, ((1 - 2 * m) * Wd) / (cwn * Hd * da), (1 - 2 * m) / chn);
+    const h = sc * Hd, w = h * da;
+    const cw = cwn * w, ch = chn * h;
+    // mesma região da tela: o centro do conteúdo fica na mesma fração, sem passar das margens
+    const fx = (x0 + x1) / 2, fy = (y0 + y1) / 2;
+    const left = Math.min(Math.max(fx * Wd - cw / 2, m * Wd), Wd - m * Wd - cw);
+    const top = Math.min(Math.max(fy * Hd - ch / 2, m * Hd), Hd - m * Hd - ch);
+    return { ox: left - x0 * w, oy: top - y0 * h, w, h };
+  }
+  MC.groupFrame = groupFrame;
+
   function groupMatrix(group, Wd, Hd, st) {
     const tr = group.transform;
     const s = (tr.scale || 1) * (st ? st.scale : 1);
@@ -295,16 +338,19 @@
   /** Caixa de uma camada do grupo já na tela (para seleção ao editar o grupo). */
   MC.layerBox = (c, group, layer, Wd, Hd) => {
     const gm = groupMatrix(group, Wd, Hd);
-    const b = MC.graphicBox(c, layer, Wd, Hd);
-    const p = groupToCanvas(gm, b.cx, b.cy, Wd, Hd);
+    const F = groupFrame(group, Wd, Hd);
+    const b = MC.graphicBox(c, layer, F.w, F.h);
+    const p = groupToCanvas(gm, b.cx + F.ox, b.cy + F.oy, Wd, Hd);
     return { cx: p.x, cy: p.y, w: b.w * gm.s, h: b.h * gm.s, rad: b.rad + gm.rad };
   };
 
   /** Caixa que envolve todas as camadas (sem animação), já na tela. */
   function groupBox(c, group, Wd, Hd) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const F = groupFrame(group, Wd, Hd);
     for (const l of group.layers || []) {
-      const b = MC.graphicBox(c, l, Wd, Hd);
+      const b0 = MC.graphicBox(c, l, F.w, F.h);
+      const b = { ...b0, cx: b0.cx + F.ox, cy: b0.cy + F.oy };
       const cs = Math.abs(Math.cos(b.rad)), sn = Math.abs(Math.sin(b.rad));
       const hw = (b.w * cs + b.h * sn) / 2, hh = (b.w * sn + b.h * cs) / 2;
       x0 = Math.min(x0, b.cx - hw); x1 = Math.max(x1, b.cx + hw); y0 = Math.min(y0, b.cy - hh); y1 = Math.max(y1, b.cy + hh);
@@ -328,11 +374,12 @@
       c.translate(gm.tx, gm.ty);
       c.rotate(gm.rad);
       c.scale(gm.s, gm.s);
-      c.translate(-Wd / 2, -Hd / 2);
+      const F = groupFrame(group, Wd, Hd);
+      c.translate(-Wd / 2 + F.ox, -Hd / 2 + F.oy);
       for (const layer of group.layers || []) {
         const ll = local - (layer.start || 0);
         if (ll < 0 || ll >= layer.length) continue;
-        drawItem(c, layer, Wd, Hd, ll);
+        drawItem(c, layer, F.w, F.h, ll);
       }
       c.restore();
     }

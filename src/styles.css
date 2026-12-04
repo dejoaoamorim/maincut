@@ -432,3 +432,6 @@ textarea.text-input.small { min-height: 34px; }
 .rec-time { font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rec-count { font-size: 64px; font-weight: 700; color: #fff; }
 .action-btn.rec-stop { background: var(--brand); border-color: var(--brand-hi); color: #fff; }
+
+.tpl-team { font-style: normal; color: #7fd1a8; }
+.tpl-folder { margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 5px; }

@@ -282,6 +282,29 @@
     return { silences: out, total_seconds: round(out.reduce((n, r) => n + r.end - r.start, 0)) };
   }, { readOnly: true });
 
+  tool('blur_area', 'Desfoca uma área de um vídeo (rosto, placa, tela). x/y/w/h de 0 a 1 no quadro do vídeo, no instante "time". Com follow, a área acompanha o objeto pelo clipe inteiro (rastreamento).', {
+    clip_id: str('ID do clipe de vídeo'), x: nr('Esquerda 0..1'), y: nr('Topo 0..1'), w: nr('Largura 0..1'), h: nr('Altura 0..1'),
+    strength: nr('Intensidade 5..100 (padrão 60)'), time: nr('Segundo da timeline em que a área está certa (padrão: cursor)'), follow: bool('Seguir o objeto (padrão: não)'),
+  }, ['clip_id', 'x', 'y', 'w', 'h'], async (a) => {
+    const c = clipOrFail(a.clip_id);
+    need(c.type === 'video' || c.type === 'image', 'Só funciona em vídeo ou imagem');
+    const id = MC.uid();
+    tx(() => {
+      c.areas = c.areas || [];
+      const w = num(a.w, 'w', 0.02, 1), h = num(a.h, 'h', 0.02, 1);
+      c.areas.push({ id, type: 'blur', x: num(a.x, 'x', 0, 1 - w), y: num(a.y, 'y', 0, 1 - h), w, h, strength: a.strength != null ? num(a.strength, 'strength', 5, 100) : 60 });
+    });
+    let followed = null;
+    if (a.follow) {
+      need(c.type === 'video', 'Seguir o objeto só funciona em vídeo');
+      MC.pause();
+      MC.seek(a.time != null ? num(a.time, 'time', c.start, c.start + c.length - 0.05) : MC.clamp(S.time, c.start, c.start + c.length - 0.05));
+      followed = await MC.trackArea(c.id, id);
+      if (followed && followed.error) throw new Error('não foi possível seguir o objeto: ' + followed.error);
+    }
+    return { area_id: id, followed: !!(followed && followed.points) };
+  });
+
   tool('add_track', 'Cria uma trilha nova.', { kind: { type: 'string', enum: ['video', 'audio', 'text'], description: 'Tipo da trilha' } }, ['kind'], (a) => {
     need(['video', 'audio', 'text'].includes(a.kind), 'kind precisa ser video, audio ou text');
     let t = null;

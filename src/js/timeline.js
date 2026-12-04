@@ -547,7 +547,7 @@
       p.clips = p.clips.filter((c) => !ids.has(c.id));
       const track = topText && !MC.overlaps(topText.id, start, end) ? topText : MC.trackWithRoom(p, 'text', start, end - start);
       const n = p.clips.filter((c) => c.type === 'group').length + 1;
-      const g = MC.makeClip('group', null, track.id, start, { length: end - start, layers, name: `Grupo ${n}` });
+      const g = MC.makeClip('group', null, track.id, start, { length: end - start, layers, name: `Grupo ${n}`, design: { w: p.canvas.w, h: p.canvas.h } });
       p.clips.push(g);
       groupId = g.id;
       S.selection = new Set([g.id]);
@@ -566,9 +566,10 @@
       const newSel = new Set();
       for (const g of groups) {
         const gm = MC.groupMatrix(g, Wd, Hd);
+        const F = MC.groupFrame(g, Wd, Hd);
         p.clips = p.clips.filter((c) => c.id !== g.id);
         for (const l of g.layers || []) {
-          const pt = MC.groupToCanvas(gm, l.transform.x * Wd, l.transform.y * Hd, Wd, Hd);
+          const pt = MC.groupToCanvas(gm, F.ox + l.transform.x * F.w, F.oy + l.transform.y * F.h, Wd, Hd);
           const start = g.start + (l.start || 0);
           const type = l.type;
           const media = l.mediaId ? MC.mediaById(l.mediaId) : null;

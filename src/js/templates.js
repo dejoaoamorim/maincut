@@ -131,6 +131,8 @@
       const track = MC.trackWithRoom(p, 'text', start, g.length);
       const clip = MC.makeClip('group', null, track.id, MC.overlaps(track.id, start, start + g.length) ? MC.freeSpot(track.id, start, g.length) : start, {
         length: g.length, layers: g.layers, name: tpl.name, transform: g.transform, opacity: g.opacity, anim: g.anim,
+        // formato para o qual o modelo foi desenhado: em outro formato ele se encaixa sozinho
+        design: MC.clone((tpl.group && tpl.group.design) || tpl.canvas || { w: 1920, h: 1080 }),
       });
       p.clips.push(clip);
       id = clip.id;
@@ -185,6 +187,8 @@
       <div class="body">
         <div class="row"><label>Nome</label><input class="look-name" data-s-name value="${MC.escape(g.name || 'Meu GC')}" maxlength="50"></div>
         <div class="row"><label>Categoria</label><select data-s-cat>${MC.GC_CATEGORIES.map((c) => `<option>${c}</option>`).join('')}</select></div>
+        ${MC.sharedTemplatesInfo && MC.sharedTemplatesInfo() && MC.sharedTemplatesInfo().available ? `<div class="row"><label>Salvar</label><div class="btn-group" data-s-where>
+          <button data-s="where:me" class="active">Só para mim</button><button data-s="where:team">Para a equipe</button></div></div>` : ''}
         <p class="hint">${(g.layers || []).filter((l) => l.field).length
           ? `Campos editáveis: ${(g.layers || []).filter((l) => l.field).map((l) => MC.escape(l.field.name)).join(', ')}.`
           : 'Dica: marque "Campo editável" nas camadas que mudam a cada uso (aba Camadas), para o modelo abrir um formulário ao ser inserido.'}</p>
@@ -198,19 +202,23 @@
       const b = e.target.closest && e.target.closest('[data-s]');
       if (!b) return;
       if (b.dataset.s === 'cancel') return finish();
+      if (b.dataset.s.startsWith('where:')) { root.querySelectorAll('[data-s-where] button').forEach((x) => x.classList.toggle('active', x === b)); return; }
+      const toTeam = !!root.querySelector('[data-s="where:team"].active');
       const name = root.querySelector('[data-s-name]').value.trim() || 'Meu GC';
       const category = root.querySelector('[data-s-cat]').value;
       finish();
       try {
-        const group = MC.clone({ length: g.length, transform: g.transform, opacity: g.opacity, anim: g.anim, layers: g.layers });
+        const cv0 = S.project.canvas;
+        const design = g.design && g.design.w ? { w: g.design.w, h: g.design.h } : { w: cv0.w, h: cv0.h };
+        const group = MC.clone({ length: g.length, transform: g.transform, opacity: g.opacity, anim: g.anim, layers: g.layers, design });
         await MC.preloadGraphicImages([g]);
-        // miniatura com as imagens do jeito que estão no projeto
-        const cv = S.project.canvas;
+        // miniatura no formato do modelo
+        const cv = design;
         const c = document.createElement('canvas');
         c.width = 320; c.height = Math.round((320 * cv.h) / cv.w);
         const x = c.getContext('2d');
         x.fillStyle = '#2a3442'; x.fillRect(0, 0, c.width, c.height);
-        MC.drawGraphic(x, g, c.width, c.height, Math.min(2, g.length * 0.6));
+        MC.drawGraphic(x, { ...g, design }, c.width, c.height, Math.min(2, g.length * 0.6));
         for (const l of group.layers) {
           if (l.type === 'image' && l.mediaId) {
             const m = MC.mediaById(l.mediaId);
@@ -218,9 +226,9 @@
             delete l.mediaId;
           }
         }
-        await window.mc.templatesSave({ id: 'u-' + MC.uid(), name, category, created: Date.now(), canvas: { w: cv.w, h: cv.h }, thumb: c.toDataURL('image/jpeg', 0.85), group });
+        await window.mc.templatesSave({ id: 'u-' + MC.uid(), name, category, created: Date.now(), canvas: { w: cv.w, h: cv.h }, thumb: c.toDataURL('image/jpeg', 0.85), group }, toTeam);
         await MC.loadTemplates();
-        MC.toast(`Modelo "${name}" salvo na biblioteca (painel Modelos).`, 3500);
+        MC.toast(toTeam ? `Modelo "${name}" salvo na pasta da equipe: os colegas já podem usar.` : `Modelo "${name}" salvo na biblioteca (painel Modelos).`, 3500);
       } catch (err) {
         MC.toast('Não foi possível salvar o modelo.');
       }

@@ -275,6 +275,15 @@
     ctx.restore();
   }
 
+  /** Área na posição do instante atual (se ela segue o objeto, pelo caminho gravado). */
+  function areaNow(clip, ar) {
+    if (!ar.track || !ar.track.kf || !window.MCAreas) return ar;
+    const mt = (clip.inPoint || 0) + (MC.state.time - clip.start) * (clip.speed || 1);
+    const p = window.MCAreas.areaPos(ar, mt);
+    return Object.assign({}, ar, { x: p.x, y: p.y });
+  }
+  MC.areaNow = areaNow;
+
   function drawVisual(clip, media, bgBlur, mo) {
     const src = sourceOf(clip, media);
     if (!src) return;
@@ -348,7 +357,8 @@
     ctx.restore();
     colorOver(mo, -g.w / 2, -g.h / 2, g.w, g.h);
     // áreas de desfoque e de logotipo (coordenadas no quadro já espelhado)
-    for (const ar of clip.areas || []) {
+    for (const ar0 of clip.areas || []) {
+      const ar = areaNow(clip, ar0);
       const rx = -g.w / 2 + ar.x * g.w, ry = -g.h / 2 + ar.y * g.h, rw = ar.w * g.w, rh = ar.h * g.h;
       const strength = ar.type === 'logo' ? 100 : ar.strength == null ? 50 : ar.strength;
       // mesmo desfoque da exportação (sigma no tamanho do arquivo), convertido para o tamanho na tela
@@ -389,7 +399,8 @@
     ctx.translate(g.cx, g.cy);
     ctx.rotate(g.rad);
     const lw = Math.max(1.5, W / 700), hs = Math.max(8, W / 110);
-    (clip.areas || []).forEach((ar) => {
+    (clip.areas || []).forEach((ar0) => {
+      const ar = areaNow(clip, ar0);
       const rx = -g.w / 2 + ar.x * g.w, ry = -g.h / 2 + ar.y * g.h, rw = ar.w * g.w, rh = ar.h * g.h;
       const sel = MC.state.areaSel === ar.id;
       ctx.setLineDash(sel ? [] : [6, 4]);
@@ -399,7 +410,7 @@
       ctx.setLineDash([]);
       ctx.font = `600 ${Math.max(11, W / 90)}px "Segoe UI", sans-serif`;
       ctx.fillStyle = ctx.strokeStyle;
-      ctx.fillText(ar.type === 'logo' ? 'Remover logo' : 'Desfocar', rx + 4, ry - 6);
+      ctx.fillText(ar.type === 'logo' ? 'Remover logo' : ar.track ? 'Desfocar (segue o objeto)' : 'Desfocar', rx + 4, ry - 6);
       if (sel) { ctx.fillStyle = '#fff'; ctx.fillRect(rx + rw - hs / 2, ry + rh - hs / 2, hs, hs); }
     });
     ctx.restore();
@@ -415,22 +426,28 @@
     const { g } = loc.info;
     const tol = Math.max(10, W / 80) / g.w, tolV = Math.max(10, W / 80) / g.h;
     let hit = null, mode = 'move';
-    for (const ar of clip.areas.slice().reverse()) {
-      if (Math.abs(loc.u - (ar.x + ar.w)) < tol && Math.abs(loc.v - (ar.y + ar.h)) < tolV) { hit = ar; mode = 'size'; break; }
-      if (loc.u >= ar.x && loc.u <= ar.x + ar.w && loc.v >= ar.y && loc.v <= ar.y + ar.h) { hit = ar; break; }
+    for (const ar0 of clip.areas.slice().reverse()) {
+      const ar = areaNow(clip, ar0);
+      if (Math.abs(loc.u - (ar.x + ar.w)) < tol && Math.abs(loc.v - (ar.y + ar.h)) < tolV) { hit = ar0; mode = 'size'; break; }
+      if (loc.u >= ar.x && loc.u <= ar.x + ar.w && loc.v >= ar.y && loc.v <= ar.y + ar.h) { hit = ar0; break; }
     }
     if (!hit) return false;
     MC.state.areaSel = hit.id;
     MC.emit('areasel');
-    const o = { x: hit.x, y: hit.y, w: hit.w, h: hit.h, u: loc.u, v: loc.v };
+    const now = areaNow(clip, hit);
+    // área que segue o objeto: mover desloca o caminho inteiro
+    const kf0 = hit.track && hit.track.kf ? hit.track.kf.map((k) => k.slice()) : null;
+    const o = { x: now.x, y: now.y, w: hit.w, h: hit.h, u: loc.u, v: loc.v };
     canvas.setPointerCapture(e.pointerId);
     const move = (ev) => {
       const q = clipLocal(toCanvas(ev), id);
       if (!q) return;
       MC.live(() => {
         if (mode === 'move') {
-          hit.x = MC.clamp(o.x + q.u - o.u, 0, 1 - hit.w);
-          hit.y = MC.clamp(o.y + q.v - o.v, 0, 1 - hit.h);
+          const nx = MC.clamp(o.x + q.u - o.u, 0, 1 - hit.w), ny = MC.clamp(o.y + q.v - o.v, 0, 1 - hit.h);
+          if (kf0) hit.track.kf = kf0.map((k) => [k[0], k[1] + nx - o.x, k[2] + ny - o.y]);
+          hit.x = nx;
+          hit.y = ny;
         } else {
           hit.w = MC.clamp(o.w + q.u - o.u, 0.02, 1 - hit.x);
           hit.h = MC.clamp(o.h + q.v - o.v, 0.02, 1 - hit.y);
@@ -774,8 +791,9 @@
           MC.live(() => {
             if (mode === 'move') {
               const dx = q.x - pt.x, dy = q.y - pt.y, c = Math.cos(-gm.rad), sn = Math.sin(-gm.rad);
-              layer.transform.x = st0.x + (dx * c - dy * sn) / gm.s / W;
-              layer.transform.y = st0.y + (dx * sn + dy * c) / gm.s / H;
+              const F = MC.groupFrame(gclip, W, H);
+              layer.transform.x = st0.x + (dx * c - dy * sn) / gm.s / F.w;
+              layer.transform.y = st0.y + (dx * sn + dy * c) / gm.s / F.h;
             } else {
               layer.transform.scale = MC.clamp(st0.scale * (Math.hypot(q.x - b0.cx, q.y - b0.cy) / d0), 0.05, 10);
             }

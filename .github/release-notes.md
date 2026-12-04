@@ -1,5 +1,11 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.7.0**
+- Desfoque que segue o objeto: a área de desfoque acompanha um rosto ou uma placa pelo clipe inteiro (aba Áreas → Seguir o objeto)
+- GCs se encaixam no formato: uma tarja feita em 16:9 se ajusta sozinha em 9:16 e 1:1, na mesma região da tela
+- Pasta de modelos da equipe: escolha uma pasta da rede ou do Google Drive no painel Modelos e salve modelos "para a equipe"
+- Automação: nova ferramenta para o Claude desfocar áreas (com opção de seguir o objeto)
+
 **Novidades da 0.6.0**
 - Automação: o Claude edita o projeto aberto no maincut (menu Automação → Conectar ao Claude Desktop). Importa, corta, acha e tira silêncios, coloca textos e GCs, gera legendas, aplica efeitos, vê a prévia e exporta; tudo aparece na tela e se desfaz com Ctrl+Z
 - Gravar: tela, câmera e microfone (juntos ou separados), com som do computador opcional; a câmera entra no canto numa trilha própria

@@ -143,16 +143,30 @@
         <div class="chips"><button data-tcat="" class="${!tplCat ? 'active' : ''}">Todos</button>${cats.map((c) => `<button data-tcat="${MC.escape(c)}" class="${tplCat === c ? 'active' : ''}">${MC.escape(c)}</button>`).join('')}</div>
         <div class="tpl-grid">${list.map((t) => `<div class="tpl-card" data-tpl="${t.id}" title="Clique para inserir no cursor">
             <img src="${MC.templateThumb(t)}" alt="">
-            <div class="meta"><b>${MC.escape(t.name)}</b><span>${t.builtin ? 'maincut' : MC.escape(t.category || '')}</span></div>
-            ${t.builtin ? '' : `<button class="rm" data-tdel="${t.id}" title="Apagar modelo">${MC_icon('x', 12)}</button><button class="ex" data-texp="${t.id}" title="Exportar este modelo (.gcpack)">${MC_icon('download', 12)}</button>`}
+            <div class="meta"><b>${MC.escape(t.name)}</b><span>${t.builtin ? 'maincut' : MC.escape(t.category || '')}${t.shared ? ' · <em class="tpl-team">equipe</em>' : ''}</span></div>
+            ${t.builtin ? '' : `${t.readOnly ? '' : `<button class="rm" data-tdel="${t.id}" title="${t.shared ? 'Apagar da pasta da equipe' : 'Apagar modelo'}">${MC_icon('x', 12)}</button>`}<button class="ex" data-texp="${t.id}" title="Exportar este modelo (.gcpack)">${MC_icon('download', 12)}</button>`}
           </div>`).join('')}</div>
         <div class="row" style="margin-top:12px"><div class="btn-group">
           <button data-tact="import">${MC_icon('upload', 14)} Importar .gcpack</button>
-          <button data-tact="exportAll" ${all.some((t) => !t.builtin) ? '' : 'disabled'}>${MC_icon('download', 14)} Exportar meus modelos</button>
+          <button data-tact="exportAll" ${all.some((t) => !t.builtin && !t.shared) ? '' : 'disabled'}>${MC_icon('download', 14)} Exportar meus modelos</button>
         </div></div>
-        <p class="hint">Para criar um modelo: selecione textos, formas e imagens na timeline, agrupe com <kbd>Ctrl+G</kbd> e use "Salvar como modelo de GC" no painel da direita. Mande o arquivo .gcpack para os colegas importarem.</p>
+        <div class="panel-sub" style="margin-top:14px">Pasta da equipe</div>
+        ${sharedInfo && sharedInfo.dir ? `<p class="hint tpl-folder" title="${MC.escape(sharedInfo.dir)}">${sharedInfo.available ? MC_icon('folder', 13) : '⚠'} ${MC.escape(sharedInfo.dir)}</p>
+          ${sharedInfo.available ? '' : '<p class="hint warn">A pasta não está acessível agora (rede ou Google Drive desconectado). Os modelos dela voltam quando ela estiver disponível.</p>'}
+          <div class="row"><div class="btn-group"><button data-tact="sharedRefresh">${MC_icon('refresh', 13)} Atualizar</button><button data-tact="sharedChoose">Trocar pasta</button><button data-tact="sharedClear">Desligar</button></div></div>`
+          : `<p class="hint" style="margin-top:0">Escolha uma pasta na rede ou do Google Drive (sincronizada no computador) que todos os colegas usam. Os modelos salvos "para a equipe" aparecem no maincut de todo mundo.</p>
+          <button class="action-btn" data-tact="sharedChoose">${MC_icon('folder', 14)} Escolher a pasta da equipe</button>`}
+        <p class="hint">Para criar um modelo: selecione textos, formas e imagens na timeline, agrupe com <kbd>Ctrl+G</kbd> e use "Salvar como modelo de GC" no painel da direita.</p>
       </div>`;
   }
+  let sharedInfo = null;
+  async function refreshShared() {
+    sharedInfo = await window.mc.templatesSharedGet().catch(() => null);
+    if (MC.loadTemplates) await MC.loadTemplates(); // na abertura, templates.js ainda vai carregar a lista
+    if (current === 'templates') renderPanel();
+  }
+  MC.sharedTemplatesInfo = () => sharedInfo;
+  refreshShared();
 
   function canvasPanel() {
     const cv = S.project.canvas;
@@ -304,6 +318,11 @@
     const tdel = e.target.closest('[data-tdel]');
     if (tdel) {
       const t = MC.allTemplates().find((x) => x.id === tdel.dataset.tdel);
+      if (t && t.shared) {
+        const r2 = await window.mc.confirm({ message: `Apagar "${t.name}" da pasta da equipe?`, detail: 'O modelo some do maincut de todos os colegas. Os GCs já usados nos projetos não mudam.', buttons: ['Apagar para todos', 'Cancelar'] });
+        if (r2 === 0) { await window.mc.templatesDelete(t.id, true); await MC.loadTemplates(); }
+        return;
+      }
       const r = await window.mc.confirm({ message: `Apagar o modelo "${t ? t.name : ''}"?`, detail: 'Os GCs já usados nos projetos não mudam.', buttons: ['Apagar', 'Cancelar'] });
       if (r === 0) { await window.mc.templatesDelete(tdel.dataset.tdel); await MC.loadTemplates(); }
       return;
@@ -321,8 +340,16 @@
       if (n) { await MC.loadTemplates(); MC.toast(`${n} modelo(s) importado(s).`); }
       return;
     }
+    if (tact && tact.dataset.tact === 'sharedChoose') {
+      const r = await window.mc.templatesSharedChoose();
+      if (r && r.readOnlyFolder) MC.toast('O maincut não tem permissão para gravar nessa pasta. Escolha outra.', 4500);
+      else if (r) { await refreshShared(); MC.toast('Pasta da equipe ligada. Os modelos dela aparecem aqui.'); }
+      return;
+    }
+    if (tact && tact.dataset.tact === 'sharedClear') { await window.mc.templatesSharedClear(); await refreshShared(); return; }
+    if (tact && tact.dataset.tact === 'sharedRefresh') { await refreshShared(); MC.toast('Lista de modelos atualizada.'); return; }
     if (tact && tact.dataset.tact === 'exportAll') {
-      const mine = MC.allTemplates().filter((t) => !t.builtin);
+      const mine = MC.allTemplates().filter((t) => !t.builtin && !t.shared);
       const out = await window.mc.templatesExport(mine, 'Meus modelos maincut');
       if (out) MC.toast(`${mine.length} modelo(s) exportado(s).`);
       return;
@@ -397,6 +424,7 @@
 
   MC.on('project', renderPanel);
   MC.on('selection', () => { if (current === 'transitions') renderPanel(); });
+  document.addEventListener('click', (e) => { const t = e.target.closest('.side-tab'); if (t && t.dataset.panel === 'templates') refreshShared(); });
   MC.on('templates', () => { if (current === 'templates') renderPanel(); });
   MC.on('change', (d) => { if (current === 'canvas' && !(d && d.live)) renderPanel(); });
   renderPanel();

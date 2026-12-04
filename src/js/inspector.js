@@ -205,9 +205,57 @@
       ${areas.map((ar, i) => `<div class="section area-item${MC.state.areaSel === ar.id ? ' sel' : ''}" data-area="${ar.id}">
         <div class="row"><label style="width:auto;flex:1;color:var(--text)">${ar.type === 'logo' ? 'Remover logotipo' : 'Desfocar'} ${i + 1}</label>
           <button class="icon" data-act="areaDel:${ar.id}" title="Remover área">${MC_icon('trash', 15)}</button></div>
-        ${ar.type === 'blur' ? `<div class="row"><label>Intensidade</label><input type="range" data-area-strength="${ar.id}" min="5" max="100" step="1" value="${ar.strength == null ? 50 : ar.strength}"><span class="val" style="border:0">${ar.strength == null ? 50 : ar.strength}</span></div>` : '<p class="hint">Preenche a área com as cores ao redor, apagando o logotipo.</p>'}
+        ${ar.type === 'blur' ? `<div class="row"><label>Intensidade</label><input type="range" data-area-strength="${ar.id}" min="5" max="100" step="1" value="${ar.strength == null ? 50 : ar.strength}"><span class="val" style="border:0">${ar.strength == null ? 50 : ar.strength}</span></div>${c.type === 'video' ? trackBlock(c, ar) : ''}` : '<p class="hint">Preenche a área com as cores ao redor, apagando o logotipo.</p>'}
       </div>`).join('')}`;
   }
+
+  // ---------- área que segue o objeto ----------
+  let tracking = null; // { areaId, p }
+  function trackBlock(c, ar) {
+    if (tracking && tracking.areaId === ar.id) {
+      return `<p class="hint" id="trackTxt" style="margin:4px 0">Seguindo o objeto… ${Math.floor(tracking.p * 100)}%</p>
+        <div class="progress"><div id="trackBar" style="width:${(tracking.p * 100).toFixed(1)}%"></div></div>
+        <button class="action-btn" data-act="trackCancel">Cancelar</button>`;
+    }
+    if (ar.track) {
+      return `<p class="hint" style="margin:4px 0">Esta área segue o objeto. Arrastar na prévia desloca o caminho inteiro.</p>
+        <div class="row"><div class="btn-group">
+          <button data-act="trackRun:${ar.id}" title="Posicione a área sobre o objeto neste quadro e clique">${MC_icon('refresh', 13)} Refazer daqui</button>
+          <button data-act="trackOff:${ar.id}">Parar de seguir</button></div></div>`;
+    }
+    return `<button class="action-btn" data-act="trackRun:${ar.id}" ${tracking ? 'disabled' : ''}>${MC_icon('wand', 14)} Seguir o objeto</button>
+      <p class="hint">Coloque a área sobre o rosto ou a placa no quadro atual e clique: ela acompanha o movimento do começo ao fim do clipe.</p>`;
+  }
+  async function runTrack(c, areaId) {
+    const ar = (c.areas || []).find((x) => x.id === areaId);
+    const m = MC.mediaById(c.mediaId);
+    if (!ar || !m) return;
+    if (S.time < c.start || S.time > c.start + c.length) { MC.toast('Coloque o cursor da timeline sobre este clipe, no quadro onde o objeto aparece.'); return; }
+    MC.pause();
+    const sp = c.speed || 1;
+    const from = c.inPoint || 0, to = from + c.length * sp;
+    const at = MC.clamp(from + (S.time - c.start) * sp, from, to - 0.05);
+    const now = MC.areaNow(c, ar);
+    tracking = { areaId, p: 0 };
+    render();
+    const r = await window.mc.areaTrack({
+      file: m.path, from, to, at, width: m.width, height: m.height,
+      rect: { x: now.x, y: now.y, w: ar.w, h: ar.h }, crop: c.crop || null, flipH: !!(c.transform && c.transform.flipH), flipV: !!(c.transform && c.transform.flipV),
+    });
+    tracking = null;
+    if (r.cancelled) { render(); return r; }
+    if (r.error) { render(); MC.toast('Não foi possível seguir o objeto: ' + r.error, 5000); return r; }
+    MC.edit(() => { const a = (MC.clipById(c.id).areas || []).find((x) => x.id === areaId); if (a) a.track = { kf: r.kf }; });
+    MC.toast('Pronto: a área segue o objeto. Dê o play para conferir.', 3500);
+    return { points: r.kf.length };
+  }
+  MC.trackArea = (clipId, areaId) => runTrack(MC.clipById(clipId), areaId);
+  window.mc.on('area:progress', (p) => {
+    if (!tracking) return;
+    tracking.p = p;
+    const b = document.getElementById('trackBar');
+    if (b) { b.style.width = (p * 100).toFixed(1) + '%'; document.getElementById('trackTxt').textContent = `Seguindo o objeto… ${Math.floor(p * 100)}%`; }
+  });
 
   function speedSection(c) {
     const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
@@ -306,7 +354,16 @@
       <div class="row"><div class="btn-group">
         <button data-act="saveTemplate">${MC_icon('layers', 14)} Salvar como modelo de GC</button>
         <button data-act="ungroup" title="Ctrl+Shift+G">Desagrupar</button>
-      </div></div></div>`;
+      </div></div>${fitRow(g)}</div>`;
+  }
+  const ratioName = (w, h) => { const r = w / h; for (const [k, v] of Object.entries(MC.PRESETS)) if (Math.abs(v.w / v.h - r) < 0.02) return k; return `${w}x${h}`; };
+  function fitRow(g) {
+    const d = g.design, cv = S.project.canvas;
+    if (!d || !d.w || Math.abs(d.w / d.h - cv.w / cv.h) / (d.w / d.h) < 0.02) return '';
+    const on = g.fit !== 'off';
+    return `<div class="row"><label>Encaixe</label><div class="btn-group">
+        <button data-act="groupFit:on" class="${on ? 'active' : ''}">Ajustar à tela</button><button data-act="groupFit:off" class="${on ? '' : 'active'}">Como foi feito</button></div></div>
+      <p class="hint">Este GC foi feito para ${ratioName(d.w, d.h)} e a tela está em ${ratioName(cv.w, cv.h)}. ${on ? 'Ele se ajusta sozinho e fica na mesma região da tela.' : 'Ele fica no tamanho original e pode sair da tela.'}</p>`;
   }
   function fieldsSection(g) {
     const fields = (g.layers || []).filter((l) => l.field);
@@ -681,6 +738,10 @@
         });
         break;
       case 'areaDel': MC.edit(() => { c.areas = (c.areas || []).filter((x) => x.id !== arg); }); break;
+      case 'trackRun': runTrack(c, arg); break;
+      case 'groupFit': MC.edit(() => { if (arg === 'off') c.fit = 'off'; else delete c.fit; }); break;
+      case 'trackCancel': window.mc.areaTrackCancel(); break;
+      case 'trackOff': MC.edit(() => { const a = (c.areas || []).find((x) => x.id === arg); if (a) { const p = MC.areaNow(c, a); a.x = p.x; a.y = p.y; delete a.track; } }); break;
       case 'eqPreset': {
         const pr = MCEffects.EQ_PRESETS[arg];
         MC.edit(() => { c.audio.eq = pr ? { bass: pr.bass, mid: pr.mid, treble: pr.treble } : { bass: 0, mid: 0, treble: 0 }; });

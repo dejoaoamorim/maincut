@@ -26,8 +26,11 @@ contextBridge.exposeInMainWorld('mc', {
   aiAvailable: () => invoke('ai:available'),
   showInFolder: (file) => invoke('shell:show', file),
   templatesList: () => invoke('templates:list'),
-  templatesSave: (tpl) => invoke('templates:save', tpl),
-  templatesDelete: (id) => invoke('templates:delete', id),
+  templatesSave: (tpl, toShared) => invoke('templates:save', tpl, toShared),
+  templatesDelete: (id, fromShared) => invoke('templates:delete', id, fromShared),
+  templatesSharedGet: () => invoke('templates:shared-get'),
+  templatesSharedChoose: () => invoke('templates:shared-choose'),
+  templatesSharedClear: () => invoke('templates:shared-clear'),
   templatesExport: (list, name) => invoke('templates:export', list, name),
   templatesImport: () => invoke('templates:import'),
   templateAsset: (dataUrl, name) => invoke('templates:asset', dataUrl, name),
@@ -40,6 +43,8 @@ contextBridge.exposeInMainWorld('mc', {
   stabilize: (args) => invoke('video:stabilize', args),
   stabilizeCancel: () => invoke('video:stabilize-cancel'),
   silences: (file, opts) => invoke('media:silences', file, opts),
+  areaTrack: (job) => invoke('area:track', job),
+  areaTrackCancel: () => invoke('area:track-cancel'),
   recSources: () => invoke('rec:sources'),
   recChoose: (id, systemAudio) => invoke('rec:choose', id, systemAudio),
   recBegin: (label) => invoke('rec:begin', label),
@@ -62,7 +67,7 @@ contextBridge.exposeInMainWorld('mc', {
   subsSaveSrt: (text, name) => invoke('subs:save-srt', text, name),
   subsOpenSrt: () => invoke('subs:open-srt'),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress'];
+    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);
