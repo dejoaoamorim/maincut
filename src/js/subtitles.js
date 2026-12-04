@@ -83,27 +83,30 @@
   }
 
   // ---------- transcrição ----------
-  async function generate() {
-    const o = opt();
+  /** ext (Automação): { scope, lines, maxChars, force } — sem perguntas; devolve o resultado. */
+  async function generate(ext) {
+    const o = Object.assign(opt(), ext || {});
     const src = sources(o.scope);
     if (!src.length) {
-      MC.toast(o.scope === 'sel' ? 'Selecione na timeline os vídeos ou áudios com fala.' : 'A timeline não tem vídeo ou áudio com som para legendar.', 4000);
-      return;
+      const msg = o.scope === 'sel' ? 'Selecione na timeline os vídeos ou áudios com fala.' : 'A timeline não tem vídeo ou áudio com som para legendar.';
+      if (!ext) MC.toast(msg, 4000);
+      return { error: msg };
     }
+    if (!status.ready) return { error: 'O modelo de legendas ainda não foi baixado (painel Legendas).' };
     const existing = subClips(MC.subTrack());
     const range = [Math.min(...src.map((x) => x.clip.start)), Math.max(...src.map((x) => x.clip.start + x.clip.length))];
     const hit = existing.filter((c) => c.start < range[1] && c.start + c.length > range[0]);
-    if (hit.length) {
+    if (hit.length && !(ext && ext.force)) {
       const r = await window.mc.confirm({ message: 'Fazer as legendas de novo?', detail: `As ${hit.length} legenda(s) já existentes ${o.scope === 'sel' ? 'neste trecho ' : ''}serão trocadas pelas novas, e as correções feitas nelas serão perdidas.`, buttons: ['Fazer de novo', 'Cancelar'] });
-      if (r !== 0) return;
+      if (r !== 0) return { cancelled: true };
     }
     MC.pause();
     job = { p: 0 };
     render();
     const res = await window.mc.subsTranscribe(src.map((x) => x.seg));
     job = null;
-    if (res.cancelled) { render(); MC.toast('Legendas canceladas.'); return; }
-    if (res.error) { render(); MC.toast(res.error, 6000); return; }
+    if (res.cancelled) { render(); MC.toast('Legendas canceladas.'); return { cancelled: true }; }
+    if (res.error) { render(); MC.toast(res.error, 6000); return { error: res.error }; }
     // tempo do arquivo -> tempo da timeline (velocidade e posição de cada clipe)
     const words = [];
     res.segments.forEach((seg, i) => {
@@ -115,7 +118,7 @@
       }
     });
     words.sort((a, b) => a.s - b.s);
-    if (!words.length) { render(); MC.toast('Nenhuma fala encontrada no áudio.', 4000); return; }
+    if (!words.length) { render(); MC.toast('Nenhuma fala encontrada no áudio.', 4000); return { created: 0 }; }
     let n = 0;
     MC.edit((p) => {
       const track = ensureTrack(p);
@@ -134,6 +137,7 @@
     });
     MC.emit('project');
     MC.toast(`${n} legenda(s) criada(s). Confira o texto na lista do painel.`, 4000);
+    return { created: n };
   }
 
   async function resplit() {
@@ -393,5 +397,9 @@
     if (cur && S.playing) cur.scrollIntoView({ block: 'nearest' });
   });
 
-  MC.subtitles = { applyStyle, sources, refreshStatus };
+  MC.subtitles = {
+    applyStyle, sources, refreshStatus, generate,
+    ready: async () => { await refreshStatus(); return status.ready; },
+    setStyle: (st) => MC.edit((p) => { const t = MC.subTrack(p); if (!t) return; Object.assign(t.subStyle, st); applyStyle(p); }),
+  };
 })();

@@ -65,6 +65,24 @@ ipcMain.handle('app:pending-file', () => { const f = pendingOpenFile; pendingOpe
 ipcMain.handle('app:close-now', () => { if (win) { win.__allowClose = true; win.close(); } });
 ipcMain.handle('app:version', () => require('./package.json').version);
 
+// ---------- Automação: o Claude controla o maincut por MCP ----------
+const { createAutomation } = require('./engine/automation-server');
+let automation = null;
+const auto = () => automation || (automation = createAutomation({ app, getWin: () => win, version: require('./package.json').version }));
+ipcMain.handle('auto:status', () => auto().status());
+ipcMain.handle('auto:start', () => auto().start());
+ipcMain.handle('auto:stop', () => auto().stop());
+ipcMain.handle('auto:connect-desktop', () => { try { return auto().connectClaudeDesktop(); } catch (err) { return { error: err.message }; } });
+ipcMain.handle('auto:code-command', () => auto().claudeCodeCommand());
+ipcMain.handle('auto:copy', (_e, text) => { require('electron').clipboard.writeText(String(text || '')); return true; });
+ipcMain.handle('media:silences', (_e, file, opts) => require('./engine/silence').findSilences(ff.FFMPEG, file, opts));
+
+// ---------- gravar tela, câmera e microfone ----------
+app.whenReady().then(() => {
+  const { session, desktopCapturer } = require('electron');
+  require('./engine/recorder-main').registerRecorder({ ipcMain, app, session, desktopCapturer, getWin: () => win, ffmpeg: ff.FFMPEG });
+});
+
 // ---------- suporte: o pedido chega no e-mail do João ----------
 // Web3Forms (feito para envio por apps): a chave de acesso é criada em web3forms.com com o
 // e-mail do João. Sem a chave, tenta o FormSubmit. Se nada der certo, o app oferece abrir

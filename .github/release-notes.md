@@ -1,5 +1,9 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.6.0**
+- Automação: o Claude edita o projeto aberto no maincut (menu Automação → Conectar ao Claude Desktop). Importa, corta, acha e tira silêncios, coloca textos e GCs, gera legendas, aplica efeitos, vê a prévia e exporta; tudo aparece na tela e se desfaz com Ctrl+Z
+- Gravar: tela, câmera e microfone (juntos ou separados), com som do computador opcional; a câmera entra no canto numa trilha própria
+
 **Novidades da 0.5.1**
 - A borda de cima da timeline fica azul ao passar o mouse e ao arrastar (dois cliques voltam à altura padrão)
 - Projeto novo abre com uma trilha de vídeo só

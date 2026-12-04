@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const [video, outDir] = process.argv.slice(-2);
 fs.mkdirSync(outDir, { recursive: true });
+app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'maincut-teste-')));
 const errors = [];
 app.on('browser-window-created', (_e, win) => {
   win.webContents.on('console-message', (_ev, level, msg, line, src) => {

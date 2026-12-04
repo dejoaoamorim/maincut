@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const [video, lut, outDir] = process.argv.slice(-3);
 fs.mkdirSync(outDir, { recursive: true });
+app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'maincut-teste-')));
 app.setPath('videos', outDir);
 const errors = [];
 app.on('browser-window-created', (_e, win) => {

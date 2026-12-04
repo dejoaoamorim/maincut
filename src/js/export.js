@@ -100,13 +100,13 @@
     if (x.dataset.x === 'folder') { window.mc.showInFolder(x.dataset.file); close(); }
   });
 
-  async function run() {
+  async function run(givenOutput) {
     const p = S.project;
     const missing = p.clips.some((c) => c.mediaId && S.missing.has(c.mediaId));
-    if (missing) { MC.toast('Há arquivos não encontrados no projeto. Localize-os no painel Mídia antes de exportar.', 4500); return; }
+    if (missing) { MC.toast('Há arquivos não encontrados no projeto. Localize-os no painel Mídia antes de exportar.', 4500); return { error: 'Há arquivos não encontrados no projeto.' }; }
     const baseName = (p.name || 'video') + (p.timelines && p.timelines.length > 1 ? ' - ' + MC.activeTimelineName() : '');
-    const output = await window.mc.chooseExport(baseName.replace(/[\\/:*?"<>|]/g, '-'), opt.format);
-    if (!output) return;
+    const output = givenOutput || await window.mc.chooseExport(baseName.replace(/[\\/:*?"<>|]/g, '-'), opt.format);
+    if (!output) return { cancelled: true };
     MC.pause();
     const { W, H } = MCEngine.outputSize(p.canvas, opt.res);
     root.innerHTML = `<div class="modal"><header>Preparando…</header><div class="body"><p class="hint" id="prepMsg">Desenhando textos e GCs…</p><div class="progress"><div id="prepBar"></div></div></div></div>`;
@@ -150,6 +150,7 @@
       return runRetry(output, W, H, textImages);
     }
     showResult(res, output);
+    return res;
   }
 
   async function runRetry(output, W, H, textImages) {
@@ -160,6 +161,7 @@
     const res = await window.mc.runExport({ project: MC.clone(S.project), opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: 'libx264', output }, textImages });
     off();
     showResult(res, output);
+    return res;
   }
 
   function showResult(res, output) {
@@ -193,6 +195,15 @@
       out.__blank = blank.toDataURL('image/png');
     }
     return out;
+  };
+
+  /** Exporta direto para um arquivo, com as opções dadas (usado pela Automação). */
+  MC.exportTo = async (output, o) => {
+    if (!S.project.clips.length) return { error: 'A timeline está vazia.' };
+    if (!encoders) encoders = await window.mc.encoders().catch(() => ['libx264']);
+    const keep = { ...opt };
+    Object.assign(opt, o || {});
+    try { return await run(output); } finally { Object.assign(opt, keep); }
   };
 
   MC.openExport = async () => {

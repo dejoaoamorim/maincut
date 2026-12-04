@@ -93,6 +93,16 @@
     return true;
   }
   MC.saveProject = save;
+  MC.openProjectPath = openProject;
+  MC.newProjectFlow = newProject;
+  /** Salva num caminho dado, sem perguntar (Automação). */
+  MC.saveProjectAs = async (file) => {
+    const out = await window.mc.saveProject(JSON.stringify(S.project, null, 1), file, false);
+    if (!out) return null;
+    S.path = out;
+    MC.setDirty(false);
+    return out;
+  };
 
   // ---------- nome do projeto ----------
   const nameInput = document.getElementById('projectName');
@@ -153,6 +163,7 @@
     frameFwd: () => step(1 / fps()),
     snap: () => document.getElementById('snapToggle').click(),
     shortcuts: MC.openShortcuts,
+    automation: () => MC.openAutomation(),
     about: MC.openAbout,
   });
   document.addEventListener('keydown', (e) => {

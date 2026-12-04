@@ -112,16 +112,22 @@
     return g;
   }
 
-  MC.insertTemplate = async (tpl) => {
+  /** opts (Automação): { fields: { 'Nome': 'Maria' }, start } preenche sem abrir o formulário. */
+  MC.insertTemplate = async (tpl, opts) => {
     const g = await materialize(tpl);
     const fields = g.layers.filter((l) => l.field);
-    if (fields.length) {
+    if (opts && opts.fields) {
+      for (const l of fields) {
+        const v = opts.fields[l.field.name];
+        if (v != null && l.type === 'text') l.text.content = String(v);
+      }
+    } else if (fields.length) {
       const ok = await fieldsForm(tpl.name, fields);
       if (!ok) return;
     }
     let id = null;
     MC.edit((p) => {
-      const start = S.time;
+      const start = opts && opts.start != null ? Math.max(0, opts.start) : S.time;
       const track = MC.trackWithRoom(p, 'text', start, g.length);
       const clip = MC.makeClip('group', null, track.id, MC.overlaps(track.id, start, start + g.length) ? MC.freeSpot(track.id, start, g.length) : start, {
         length: g.length, layers: g.layers, name: tpl.name, transform: g.transform, opacity: g.opacity, anim: g.anim,
@@ -131,7 +137,7 @@
       S.selection = new Set([id]);
     });
     MC.emit('selection');
-    MC.toast(`"${tpl.name}" inserido. Clique duas vezes nele para mexer nas camadas.`);
+    if (!opts) MC.toast(`"${tpl.name}" inserido. Clique duas vezes nele para mexer nas camadas.`);
     return id;
   };
 
