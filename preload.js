@@ -35,8 +35,22 @@ contextBridge.exposeInMainWorld('mc', {
   openFile: (file) => invoke('shell:open', file),
   confirm: (opts) => invoke('dialog:confirm', opts),
   pathForFile: (file) => webUtils.getPathForFile(file),
+  lutImport: () => invoke('lut:import'),
+  lutRead: (file) => invoke('lut:read', file),
+  stabilize: (args) => invoke('video:stabilize', args),
+  stabilizeCancel: () => invoke('video:stabilize-cancel'),
+  updateCheck: () => invoke('update:check'),
+  updateDownload: () => invoke('update:download'),
+  updateInstall: () => invoke('update:install'),
+  subsStatus: () => invoke('subs:status'),
+  subsDownload: () => invoke('subs:download'),
+  subsDownloadCancel: () => invoke('subs:download-cancel'),
+  subsTranscribe: (segments) => invoke('subs:transcribe', segments),
+  subsCancel: () => invoke('subs:cancel'),
+  subsSaveSrt: (text, name) => invoke('subs:save-srt', text, name),
+  subsOpenSrt: () => invoke('subs:open-srt'),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path'];
+    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);

@@ -136,7 +136,8 @@ MC.freeSpot = (trackId, from, len) => {
 
 /** Acha (ou cria) uma trilha do tipo pedido com espaço livre no intervalo. */
 MC.trackWithRoom = (project, kind, start, len, preferId) => {
-  const tracks = project.tracks.filter((t) => t.kind === kind);
+  // a trilha de legendas só recebe legendas (títulos e GCs vão para as outras trilhas de texto)
+  const tracks = project.tracks.filter((t) => t.kind === kind && !t.subtitles);
   const ordered = kind === 'video' ? tracks.slice().reverse() : tracks; // vídeo: de baixo para cima
   if (preferId) {
     const p = tracks.find((t) => t.id === preferId);

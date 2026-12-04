@@ -184,6 +184,13 @@
     const out = {};
     for (let i = 0; i < list.length; i++) {
       out[list[i].id] = await MC.renderGraphicFrames(list[i], W, H, fps, (f) => onProgress && onProgress((i + f) / list.length));
+      if (i % 20 === 19) await new Promise((r) => setTimeout(r, 0));
+    }
+    // legendas: um quadro transparente preenche os intervalos entre elas
+    if (p.tracks.some((t) => t.subtitles && !t.hidden)) {
+      const blank = document.createElement('canvas');
+      blank.width = W; blank.height = H;
+      out.__blank = blank.toDataURL('image/png');
     }
     return out;
   };

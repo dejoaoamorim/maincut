@@ -34,6 +34,8 @@
     filterAmount: { get: (c) => (c.adjust.filterAmount == null ? 100 : c.adjust.filterAmount), set: (c, v) => (c.adjust.filterAmount = v), fmt: pct, min: 0, max: 100, step: 1 },
     sharpen: { get: (c) => c.adjust.sharpen || 0, set: (c, v) => (c.adjust.sharpen = v), fmt: (v) => Math.round(v), min: 0, max: 100, step: 1 },
     vignette: { get: (c) => c.adjust.vignette || 0, set: (c, v) => (c.adjust.vignette = v), fmt: (v) => Math.round(v), min: 0, max: 100, step: 1 },
+    grain: { get: (c) => c.adjust.grain || 0, set: (c, v) => (c.adjust.grain = v), fmt: (v) => Math.round(v), min: 0, max: 100, step: 1 },
+    lutAmount: { get: (c) => (c.adjust.lut ? (c.adjust.lut.amount == null ? 100 : c.adjust.lut.amount) : 100), set: (c, v) => c.adjust.lut && (c.adjust.lut.amount = v), fmt: pct, min: 0, max: 100, step: 1 },
     chromaSim: { get: (c) => (c.adjust.chroma ? c.adjust.chroma.similarity : 30), set: (c, v) => c.adjust.chroma && (c.adjust.chroma.similarity = v), fmt: (v) => Math.round(v), min: 1, max: 100, step: 1 },
     chromaBlend: { get: (c) => (c.adjust.chroma ? c.adjust.chroma.blend : 25), set: (c, v) => c.adjust.chroma && (c.adjust.chroma.blend = v), fmt: (v) => Math.round(v), min: 0, max: 100, step: 1 },
     pitch: { get: (c) => c.audio.pitch || 0, set: (c, v) => (c.audio.pitch = v), fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + ' st', min: -12, max: 12, step: 1 },
@@ -93,7 +95,7 @@
   }
 
   // looks (predefinições de efeitos) ficam guardados neste computador
-  const LOOK_KEYS = ['brightness', 'contrast', 'saturation', 'exposure', 'blacks', 'whites', 'temperature', 'tint', 'filter', 'filterAmount', 'sharpen', 'vignette', 'blur'];
+  const LOOK_KEYS = ['brightness', 'contrast', 'saturation', 'exposure', 'blacks', 'whites', 'temperature', 'tint', 'filter', 'filterAmount', 'sharpen', 'vignette', 'blur', 'grain', 'lut'];
   const loadLooks = () => { try { return JSON.parse(localStorage.getItem('mc.looks') || '[]'); } catch (_) { return []; } };
   const saveLooks = (l) => { try { localStorage.setItem('mc.looks', JSON.stringify(l)); } catch (_) {} };
   const pickLook = (a) => Object.fromEntries(LOOK_KEYS.map((k) => [k, a[k] == null ? MCEffects.ADJUST_DEFAULTS[k] : a[k]]));
@@ -118,7 +120,13 @@
           <button data-act="wbPick" class="${MC.state.picker ? 'active' : ''}" title="Clique depois em algo que deveria ser branco ou cinza">${MC_icon('pipette', 15)} Equilíbrio de branco</button>
           <button data-act="autoFix" title="Ajusta pretos, brancos e cor automaticamente">${MC_icon('wand', 15)} Automático</button>
         </div></div></div>
-      <div class="section"><h4>Detalhe</h4>${slider('sharpen', 'Nitidez', c)}${slider('blur', 'Desfocar', c)}${slider('vignette', 'Vinheta', c)}</div>
+      <div class="section"><h4>Detalhe</h4>${slider('sharpen', 'Nitidez', c)}${slider('blur', 'Desfocar', c)}${slider('vignette', 'Vinheta', c)}${slider('grain', 'Granulação', c)}</div>
+      <div class="section"><h4>LUT de cor</h4>
+        ${a.lut ? `<div class="row"><label>Arquivo</label><span class="lut-name" title="${MC.escape(a.lut.name || '')}">${MC.escape(a.lut.name || 'LUT')}</span>
+          <div class="btn-group" style="flex:0 0 auto"><button data-act="lutRemove" title="Tirar a LUT">${MC_icon('x', 13)}</button></div></div>
+          ${slider('lutAmount', 'Intensidade', c)}` : '<p class="hint" style="margin-top:0">Use looks de cor (.cube) baixados ou feitos no Premiere e no DaVinci.</p>'}
+        <button class="action-btn" data-act="lutImport">${MC_icon('upload', 14)} ${a.lut ? 'Trocar LUT' : 'Importar LUT (.cube)'}</button></div>
+      ${c.type === 'video' ? stabSection(c) : ''}
       <div class="section"><h4>Fundo verde (chroma key)</h4>
         ${sw('chroma', 'Remover cor', !!ck)}
         ${ck ? `<div class="row"><label>Cor removida</label><input type="color" data-chroma="color" value="${ck.color}">
@@ -134,6 +142,57 @@
         </div></div>
         <button class="action-btn" data-act="resetAdjust">${MC_icon('reset', 14)} Zerar efeitos</button></div>`;
   }
+
+  // ---------- estabilizar ----------
+  let stab = null; // { clipId, p }
+  const stabLevel = () => { try { return localStorage.getItem('mc.stabLevel') || 'media'; } catch (_) { return 'media'; } };
+  function stabSection(c) {
+    if (stab && stab.clipId === c.id) {
+      return `<div class="section"><h4>Estabilizar</h4><p class="hint" style="margin-top:0" id="stabTxt">Estabilizando… ${Math.floor(stab.p * 100)}%</p>
+        <div class="progress"><div id="stabBar" style="width:${(stab.p * 100).toFixed(1)}%"></div></div>
+        <button class="action-btn" data-act="stabCancel">Cancelar</button></div>`;
+    }
+    const lv = stabLevel();
+    return `<div class="section"><h4>Estabilizar</h4>
+      ${c.stabilized ? `<p class="hint" style="margin-top:0">Este clipe já usa a versão estabilizada (${MC.escape(c.stabilized.level === 'leve' ? 'leve' : c.stabilized.level === 'forte' ? 'forte' : 'média')}).</p>
+        <button class="action-btn" data-act="stabUndo">${MC_icon('reset', 14)} Voltar ao vídeo original</button>` : `
+      <div class="row"><label>Correção</label><div class="btn-group">
+        <button data-act="stabLevel:leve" class="${lv === 'leve' ? 'active' : ''}">Leve</button>
+        <button data-act="stabLevel:media" class="${lv === 'media' ? 'active' : ''}">Média</button>
+        <button data-act="stabLevel:forte" class="${lv === 'forte' ? 'active' : ''}">Forte</button></div></div>
+      <button class="action-btn" data-act="stabRun" ${stab ? 'disabled' : ''}>${MC_icon('wand', 14)} Estabilizar este clipe</button>
+      <p class="hint">Tira o tremido de vídeos feitos na mão. Cria uma cópia do trecho usado em Vídeos\\maincut e troca o clipe por ela (desfaz com Ctrl+Z). Um zoom pequeno esconde as bordas.</p>`}</div>`;
+  }
+  async function runStabilize(c) {
+    const m = MC.mediaById(c.mediaId);
+    if (!m) return;
+    const level = stabLevel();
+    const from = c.inPoint || 0, dur = c.length * (c.speed || 1);
+    stab = { clipId: c.id, p: 0 };
+    MC.emit('selection');
+    const r = await window.mc.stabilize({ file: m.path, from, dur, level });
+    stab = null;
+    if (r.cancelled) { MC.emit('selection'); MC.toast('Estabilização cancelada.'); return; }
+    if (r.error) { MC.emit('selection'); MC.toast('Não foi possível estabilizar: ' + r.error, 5000); console.warn(r.details); return; }
+    const added = await MC.importFiles([r.output], false);
+    const nm = added[0];
+    const cur = MC.clipById(c.id);
+    if (!nm || !cur) return;
+    MC.edit(() => {
+      cur.stabilized = { mediaId: cur.mediaId, inPoint: cur.inPoint || 0, level };
+      cur.mediaId = nm.id;
+      cur.inPoint = 0;
+      cur.length = Math.min(cur.length, (nm.duration || cur.length) / (cur.speed || 1));
+    });
+    MC.emit('selection');
+    MC.toast('Clipe estabilizado. O arquivo novo está em Vídeos\\maincut.', 4500);
+  }
+  window.mc.on('stab:progress', (p) => {
+    if (!stab) return;
+    stab.p = p;
+    const b = document.getElementById('stabBar');
+    if (b) { b.style.width = (p * 100).toFixed(1) + '%'; document.getElementById('stabTxt').textContent = `Estabilizando… ${Math.floor(p * 100)}%`; }
+  });
 
   function areasSection(c) {
     const areas = c.areas || [];
@@ -283,7 +342,8 @@
 
   function textSection(c) {
     const t = c.text;
-    return `<div class="section"><h4>Texto</h4><textarea class="text-input" data-text="content" spellcheck="true">${MC.escape(t.content)}</textarea></div>
+    const subNote = c.subtitle ? `<div class="section"><p class="hint" style="margin:0 0 8px">Esta é uma legenda. Fonte, cor, tamanho e posição de todas as legendas ficam no painel <b>Legendas</b>.</p><button class="action-btn" data-act="openSubtitles">${MC_icon('captions', 14)} Abrir o painel Legendas</button></div>` : '';
+    return `${subNote}<div class="section"><h4>Texto</h4><textarea class="text-input" data-text="content" spellcheck="true">${MC.escape(t.content)}</textarea></div>
       <div class="section"><h4>Fonte</h4>
         <div class="row"><select data-text="font">${MC.FONTS.map((f) => `<option ${f === t.font ? 'selected' : ''} style="font-family:'${f}'">${f}</option>`).join('')}</select></div>
         ${slider('textSize', 'Tamanho', c)}
@@ -532,6 +592,23 @@
         return;
       }
     }
+    if (act === 'openSubtitles') { MC.showLeftPanel('subtitles'); return; }
+    if (act.startsWith('stabLevel:')) { try { localStorage.setItem('mc.stabLevel', act.split(':')[1]); } catch (_) {} render(); return; }
+    if (act === 'stabCancel') { window.mc.stabilizeCancel(); return; }
+    if (act === 'stabRun') { const sc = current(); if (sc && sc.type === 'video') runStabilize(sc); return; }
+    if (act === 'stabUndo') {
+      const sc = current();
+      if (sc && sc.stabilized) MC.edit(() => { sc.mediaId = sc.stabilized.mediaId; sc.inPoint = sc.stabilized.inPoint; delete sc.stabilized; });
+      return;
+    }
+    if (act === 'lutImport') {
+      const r = await window.mc.lutImport();
+      if (!r) return;
+      if (r.error) { MC.toast('Esta LUT não pôde ser lida: ' + r.error, 5000); return; }
+      MC.edit(() => { for (const x of MC.selectedClips()) if (x.type === 'video' || x.type === 'image') { x.adjust = MCEffects.normAdjust(x.adjust); x.adjust.lut = { file: r.file, name: r.name, amount: 100 }; } });
+      return;
+    }
+    if (act === 'lutRemove') { MC.edit(() => { for (const x of MC.selectedClips()) if (x.adjust) x.adjust.lut = null; }); return; }
     if (act === 'fxPaste') {
       if (!clipboardFx) return;
       MC.edit(() => { for (const x of MC.selectedClips()) if (x.type === 'video' || x.type === 'image') x.adjust = Object.assign(MCEffects.normAdjust(x.adjust), MC.clone(clipboardFx)); });

@@ -92,6 +92,7 @@
     MC.toast('Projeto salvo.');
     return true;
   }
+  MC.saveProject = save;
 
   // ---------- nome do projeto ----------
   const nameInput = document.getElementById('projectName');

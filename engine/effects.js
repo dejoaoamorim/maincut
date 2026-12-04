@@ -7,7 +7,7 @@
  *
  * Ordem da imagem: chroma key (sobre a cor original) → exposição → pontos de preto/branco
  *   → brilho/contraste/saturação → equilíbrio de branco × filtro pronto → desbotado (lift)
- *   → nitidez → vinheta.
+ *   → LUT → nitidez → granulação → vinheta.
  */
 
 const ADJUST_DEFAULTS = {
@@ -17,6 +17,8 @@ const ADJUST_DEFAULTS = {
   filter: '', filterAmount: 100,
   sharpen: 0, vignette: 0,
   chroma: null, // { color: '#00ff00', similarity: 30, blend: 25 }
+  lut: null, // { file, name, amount: 0..100 } — LUT .cube importada
+  grain: 0, // granulação de filme 0..100
 };
 
 const FILTERS = {
@@ -34,6 +36,13 @@ const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function normAdjust(a) {
   return Object.assign({}, ADJUST_DEFAULTS, a || {});
+}
+/** Chave da LUT de um clipe (arquivo + intensidade), para gerar cada arquivo misturado uma vez. */
+function lutKey(adjust) {
+  const l = adjust && adjust.lut;
+  if (!l || !l.file) return null;
+  const amt = l.amount == null ? 100 : Math.round(l.amount);
+  return amt > 0 ? `${l.file}|${amt}` : null;
 }
 
 function mul3(a, b) {
@@ -90,7 +99,12 @@ function colorParams(adjust) {
       blend: ((a.chroma.blend == null ? 25 : a.chroma.blend) / 100) * 0.3,
     };
   }
-  return { ev, black, white, brightness, contrast, saturation, matrix, lift, sharpen, vignette, chroma };
+  // granulação: ruído uniforme no brilho; o noise do FFmpeg com força s varia ±0,575·s níveis de Y
+  // (Y vai de 16 a 235, então cada nível vale 1/219 da escala RGB)
+  const grainStrength = Math.max(0, Math.min(100, a.grain || 0)) * 0.4;
+  const grain = (grainStrength * 0.575) / 219;
+  const lut = a.lut && a.lut.file && (a.lut.amount == null || a.lut.amount > 0) ? { file: a.lut.file, amount: a.lut.amount == null ? 100 : a.lut.amount } : null;
+  return { ev, black, white, brightness, contrast, saturation, matrix, lift, sharpen, vignette, chroma, grain, grainStrength, lut };
 }
 
 const n4 = (v) => Number(v.toFixed(4)).toString();
@@ -101,7 +115,7 @@ const isIdentity = (m) => m.every((v, i) => Math.abs(v - I3[i]) < 1e-4);
  * Retorna { before: [...], vignette: string|null, keyed: bool } — a vinheta sai separada
  * porque ela apaga a transparência do chroma key; o montador da exportação a protege.
  */
-function videoFilters(adjust) {
+function videoFilters(adjust, ctx) {
   const p = colorParams(adjust);
   const out = [];
   if (p.chroma) out.push(`format=yuva444p,chromakey=0x${p.chroma.hex}:${n4(p.chroma.similarity)}:${n4(p.chroma.blend)}`);
@@ -117,9 +131,15 @@ function videoFilters(adjust) {
     out.push('colorchannelmixer=' + p.matrix.map((v, i) => `${k[i]}=${n4(v)}`).join(':'));
   }
   if (p.lift > 1e-4) out.push(`colorlevels=romin=${n4(p.lift)}:gomin=${n4(p.lift)}:bomin=${n4(p.lift)}`);
+  // LUT: o montador da exportação entrega o arquivo (já misturado com a intensidade)
+  const lutFile = p.lut && ctx && ctx.lutFile;
+  if (lutFile) out.push(`lut3d=file=${ctx.filterPath(lutFile)}:interp=trilinear`);
   if (p.sharpen > 1e-4) out.push(`unsharp=5:5:${n4(p.sharpen)}:5:5:0`);
+
   const vignette = p.vignette > 1e-4 ? `vignette=angle=${n4(p.vignette)}` : null;
-  return { before: out, vignette, keyed: !!p.chroma };
+  // granulação: aplicada já no tamanho final do clipe (o grão fica do tamanho de um pixel, como na prévia)
+  const grain = p.grainStrength > 0.05 ? [`format=${p.chroma ? 'yuva444p' : 'yuv444p'}`, `noise=c0s=${n4(p.grainStrength)}:c0f=t+u`] : null;
+  return { before: out, vignette, keyed: !!p.chroma, grain };
 }
 
 // ---------------- áudio ----------------
@@ -154,7 +174,7 @@ function audioFilters(audio, noiseFilters) {
   return out;
 }
 
-const api = { ADJUST_DEFAULTS, FILTERS, EQ_PRESETS, AUDIO_DEFAULTS, normAdjust, colorParams, videoFilters, audioFilters, wbGains, neutralize, mul3 };
+const api = { ADJUST_DEFAULTS, FILTERS, EQ_PRESETS, AUDIO_DEFAULTS, normAdjust, lutKey, colorParams, videoFilters, audioFilters, wbGains, neutralize, mul3 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCEffects = api;
 })();

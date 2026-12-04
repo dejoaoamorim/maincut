@@ -206,8 +206,39 @@ ipcMain.handle('export:run', async (_e, payload) => {
       return { error: err.message, details: '' };
     }
   }
+  // trilhas de legendas: um único vídeo (lista do concat) em vez de um arquivo por legenda
+  const subtitleLists = {};
+  if (typeof textFiles.__blank === 'string') {
+    const { concatList } = require('./engine/subtitles');
+    for (const track of project.tracks.filter((t) => t.subtitles && !t.hidden)) {
+      const clips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
+      if (!clips.length || !clips.every((c) => typeof textFiles[c.id] === 'string')) continue;
+      const total = project.clips.reduce((e, c) => Math.max(e, c.start + c.length), 0);
+      const list = path.join(jobDir, `legendas-${track.id}.txt`);
+      fs.writeFileSync(list, concatList(clips.map((c) => ({ file: textFiles[c.id], start: c.start, length: c.length })), textFiles.__blank, total), 'utf8');
+      subtitleLists[track.id] = list;
+    }
+  }
+  // LUTs: cada arquivo + intensidade vira um .cube pronto (misturado com a imagem original)
+  const lutFiles = {};
+  const { lutKey } = require('./engine/effects');
+  const lutMod = require('./engine/lut');
+  for (const c of project.clips) {
+    const k = lutKey(c.adjust);
+    if (!k || lutFiles[k] !== undefined) continue;
+    const [file, amt] = [k.slice(0, k.lastIndexOf('|')), Number(k.slice(k.lastIndexOf('|') + 1))];
+    try {
+      if (amt >= 100) lutFiles[k] = file;
+      else {
+        const out = path.join(jobDir, `lut-${Object.keys(lutFiles).length}.cube`);
+        fs.writeFileSync(out, lutMod.cubeText(lutMod.parseCube(fs.readFileSync(file, 'utf8')), amt / 100));
+        lutFiles[k] = out;
+      }
+      if (!fs.existsSync(lutFiles[k])) lutFiles[k] = null;
+    } catch (_) { lutFiles[k] = null; } // LUT sumiu ou está com defeito: exporta sem ela
+  }
   const filterFile = path.join(jobDir, 'filter.txt');
-  const built = buildExport(project, { ...opts, textFiles, filterFile, stems });
+  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles });
   fs.writeFileSync(filterFile, built.filter, 'utf8');
   const started = Date.now();
   currentExport = ff.runWithProgress(built.args, built.total, (p) => {
@@ -247,6 +278,260 @@ ipcMain.handle('audio:processed', (_e, file, settings, duration) => {
     duration, (p) => { if (win) win.webContents.send('separate:progress', { file, p }); });
 });
 ipcMain.handle('ai:available', () => !!ff.modelDir());
+
+// ---------- atualização automática (página de Releases do GitHub) ----------
+const RELEASES_API = 'https://api.github.com/repos/dejoaoamorim/maincut/releases/latest';
+const verParts = (v) => String(v || '').replace(/^v/i, '').split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
+function newerThan(a, b) {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; }
+  return false;
+}
+let updateInfo = null;
+let updateFile = null;
+ipcMain.handle('update:check', async () => {
+  // MAINCUT_TEST_VERSION: só para os testes simularem uma versão antiga
+  const current = process.env.MAINCUT_TEST_VERSION || require('./package.json').version;
+  try {
+    const res = await net.fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'maincut/' + current } });
+    if (!res.ok) return { error: `HTTP ${res.status}` };
+    const rel = await res.json();
+    const latest = String(rel.tag_name || '').replace(/^v/i, '');
+    const asset = (rel.assets || []).find((a) => /^maincut-Setup-.*\.exe$/i.test(a.name));
+    if (!latest || !asset || !newerThan(latest, current)) return { upToDate: true, current, latest };
+    updateInfo = { version: latest, url: asset.browser_download_url, size: asset.size, name: asset.name, digest: asset.digest || '', notes: String(rel.body || '').slice(0, 4000) };
+    return { available: true, current, ...updateInfo };
+  } catch (err) {
+    return { error: err.message, offline: true };
+  }
+});
+ipcMain.handle('update:download', async () => {
+  if (!updateInfo) return { error: 'Procure a atualização primeiro.' };
+  const dir = path.join(app.getPath('temp'), 'maincut-atualizacao');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, updateInfo.name);
+  try {
+    const res = await net.fetch(updateInfo.url);
+    if (!res.ok) return { error: `HTTP ${res.status}` };
+    const total = Number(res.headers.get('content-length')) || updateInfo.size || 0;
+    const hash = require('crypto').createHash('sha256');
+    const out = fs.createWriteStream(file + '.part');
+    const reader = res.body.getReader();
+    let got = 0, last = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      hash.update(value);
+      if (!out.write(value)) await new Promise((r) => out.once('drain', r));
+      if (total && got - last > 1e6) { last = got; if (win) win.webContents.send('update:progress', got / total); }
+    }
+    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+    // o GitHub informa o SHA-256 do instalador: confere antes de rodar
+    const digest = hash.digest('hex');
+    if (updateInfo.digest && updateInfo.digest.startsWith('sha256:') && updateInfo.digest.slice(7).toLowerCase() !== digest) {
+      fs.rmSync(file + '.part', { force: true });
+      return { error: 'O arquivo baixado não confere com o da página de versões. Tente de novo.' };
+    }
+    fs.renameSync(file + '.part', file);
+    updateFile = file;
+    return { ok: true };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+ipcMain.handle('update:install', () => {
+  if (!updateFile || !fs.existsSync(updateFile)) return { error: 'Baixe a atualização primeiro.' };
+  // instalador do electron-builder: /S instala sem perguntas na mesma pasta e --force-run abre o maincut no fim
+  const { spawn } = require('child_process');
+  const child = spawn(updateFile, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' });
+  child.unref();
+  setTimeout(() => { if (win) win.__allowClose = true; app.quit(); }, 400);
+  return { ok: true };
+});
+
+// ---------- legendas automáticas (IA local) ----------
+// O modelo de fala (NVIDIA Parakeet TDT 0.6B v3, licença CC-BY-4.0, convertido pelo sherpa-onnx) tem
+// ~490 MB: é baixado na primeira vez que alguém usa as legendas, e não vai no instalador.
+const ASR_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2';
+const VAD_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx';
+const ASR_FILES = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt', 'silero_vad.onnx'];
+const asrUserDir = () => path.join(app.getPath('userData'), 'modelos-ia', 'legendas');
+function asrModelDir() {
+  const cands = [process.env.MAINCUT_ASR_MODEL, process.resourcesPath && path.join(process.resourcesPath, 'models', 'legendas'), asrUserDir()].filter(Boolean);
+  return cands.find((d) => ASR_FILES.every((f) => fs.existsSync(path.join(d, f)))) || null;
+}
+let asrDownload = null;
+let asrJob = null;
+ipcMain.handle('subs:status', () => ({ ready: !!asrModelDir(), downloading: !!asrDownload }));
+ipcMain.handle('subs:download', async () => {
+  if (asrModelDir()) return { ok: true };
+  if (asrDownload) return asrDownload.promise;
+  const dest = asrUserDir();
+  const tmp = dest + '.baixando';
+  const ctrl = new AbortController();
+  const send = (stage, p) => { if (win) win.webContents.send('subs:download', { stage, p }); };
+  const promise = (async () => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    // 1) detector de voz (pequeno)
+    const vr = await net.fetch(VAD_URL, { signal: ctrl.signal });
+    if (!vr.ok) throw new Error(`HTTP ${vr.status}`);
+    fs.writeFileSync(path.join(tmp, 'silero_vad.onnx'), Buffer.from(await vr.arrayBuffer()));
+    // 2) modelo de fala: baixa para o disco (com progresso) e depois descompacta
+    const res = await net.fetch(ASR_URL, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const total = Number(res.headers.get('content-length')) || 487e6;
+    const archive = path.join(tmp, 'modelo.tar.bz2');
+    const out = fs.createWriteStream(archive);
+    let got = 0, lastSent = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (!out.write(value)) await new Promise((r) => out.once('drain', r));
+      if (got - lastSent > 2e6) { lastSent = got; send('download', Math.min(1, got / total)); }
+    }
+    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+    send('extract', 0);
+    const bz = require('unbzip2-stream');
+    const tar = require('tar');
+    const size = fs.statSync(archive).size;
+    let read = 0;
+    await new Promise((resolve, reject) => {
+      const src = fs.createReadStream(archive);
+      src.on('data', (d) => { read += d.length; send('extract', Math.min(0.99, read / size)); });
+      const x = tar.x({ cwd: tmp, strip: 1, filter: (p) => ASR_FILES.includes(path.basename(p)) && !/test_wavs/.test(p) });
+      src.on('error', reject);
+      x.on('error', reject);
+      x.on('finish', resolve);
+      src.pipe(bz()).on('error', reject).pipe(x);
+    });
+    fs.rmSync(archive, { force: true });
+    if (!ASR_FILES.every((f) => fs.existsSync(path.join(tmp, f)))) throw new Error('o arquivo baixado está incompleto');
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.renameSync(tmp, dest);
+    send('done', 1);
+    return { ok: true };
+  })().catch((err) => {
+    fs.rm(tmp, { recursive: true, force: true }, () => {});
+    return { ok: false, cancelled: ctrl.signal.aborted, message: ctrl.signal.aborted ? 'cancelado' : err.message };
+  }).finally(() => { asrDownload = null; });
+  asrDownload = { promise, cancel: () => ctrl.abort() };
+  return promise;
+});
+ipcMain.handle('subs:download-cancel', () => { if (asrDownload) asrDownload.cancel(); });
+
+/** Transcreve trechos de arquivos: [{ file, from, dur }] -> [{ words: [{ w, s, e }] }] */
+ipcMain.handle('subs:transcribe', async (_e, segments) => {
+  const dir = asrModelDir();
+  if (!dir) return { error: 'O modelo de legendas ainda não foi baixado.' };
+  if (asrJob) return { error: 'Já existe uma transcrição em andamento.' };
+  const jobFile = path.join(ff.WORK_DIR, 'legendas-' + Date.now() + '.json');
+  fs.writeFileSync(jobFile, JSON.stringify({ modelDir: dir, ffmpeg: ff.FFMPEG, segments }));
+  const { fork } = require('child_process');
+  return new Promise((resolve) => {
+    const child = fork(path.join(__dirname, 'engine', 'transcribe-worker.js'), [jobFile], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      windowsHide: true,
+    });
+    asrJob = child;
+    let err = '', result = null;
+    child.stderr.on('data', (d) => { err += d.toString(); if (err.length > 20000) err = err.slice(-10000); });
+    child.on('message', (m) => {
+      if (m.type === 'progress' && win) win.webContents.send('subs:progress', m.p);
+      if (m.type === 'done') result = m.segments;
+      if (m.type === 'error') err += '\n' + m.message;
+    });
+    child.on('exit', (code) => {
+      asrJob = null;
+      fs.rm(jobFile, { force: true }, () => {});
+      if (result) resolve({ segments: result });
+      else if (child.__cancelled) resolve({ cancelled: true });
+      else resolve({ error: 'A transcrição falhou. ' + err.trim().split('\n').slice(-2).join(' '), code });
+    });
+  });
+});
+ipcMain.handle('subs:cancel', () => { if (asrJob) { asrJob.__cancelled = true; asrJob.kill(); } });
+ipcMain.handle('subs:save-srt', async (_e, text, name) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Salvar legendas', defaultPath: (name || 'legendas') + '.srt', filters: [{ name: 'Legendas SRT', extensions: ['srt'] }] });
+  if (r.canceled) return null;
+  fs.writeFileSync(r.filePath, '﻿' + text, 'utf8');
+  return r.filePath;
+});
+ipcMain.handle('subs:open-srt', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar legendas', properties: ['openFile'], filters: [{ name: 'Legendas', extensions: ['srt', 'vtt'] }] });
+  if (r.canceled) return null;
+  const buf = fs.readFileSync(r.filePaths[0]);
+  let text = buf.toString('utf8');
+  if (text.includes('�')) text = buf.toString('latin1'); // SRT antigo em Windows-1252
+  return text;
+});
+
+// ---------- LUTs de cor (.cube) ----------
+// A LUT escolhida é copiada para a pasta do maincut: o projeto continua funcionando se o original mudar de lugar.
+ipcMain.handle('lut:import', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Importar LUT de cor', properties: ['openFile'], filters: [{ name: 'LUT 3D', extensions: ['cube'] }] });
+  if (r.canceled) return null;
+  const src = r.filePaths[0];
+  const text = fs.readFileSync(src, 'utf8');
+  try { require('./engine/lut').parseCube(text); } catch (err) { return { error: err.message }; }
+  const dir = path.join(app.getPath('userData'), 'luts');
+  fs.mkdirSync(dir, { recursive: true });
+  const hash = require('crypto').createHash('md5').update(text).digest('hex').slice(0, 10);
+  const base = path.basename(src, path.extname(src));
+  const dest = path.join(dir, `${base.replace(/[^\w\- ]/g, '').slice(0, 40) || 'lut'}-${hash}.cube`);
+  if (!fs.existsSync(dest)) fs.writeFileSync(dest, text);
+  return { file: dest, name: base };
+});
+ipcMain.handle('lut:read', (_e, file) => { try { return fs.readFileSync(file, 'utf8'); } catch (_) { return null; } });
+
+// ---------- estabilizar vídeo (vid.stab do FFmpeg, em duas passadas) ----------
+// Gera uma cópia estabilizada só do trecho usado na timeline, salva em Vídeos\maincut.
+const STAB_LEVELS = {
+  leve: { shakiness: 4, smoothing: 10 },
+  media: { shakiness: 6, smoothing: 22 },
+  forte: { shakiness: 9, smoothing: 40 },
+};
+let stabJob = null;
+ipcMain.handle('video:stabilize', async (_e, { file, from, dur, level }) => {
+  if (stabJob) return { error: 'Já existe uma estabilização em andamento.' };
+  const L = STAB_LEVELS[level] || STAB_LEVELS.media;
+  let outDir = path.join(app.getPath('videos'), 'maincut');
+  try { fs.mkdirSync(outDir, { recursive: true }); } catch (_) { outDir = path.join(app.getPath('documents'), 'maincut'); fs.mkdirSync(outDir, { recursive: true }); }
+  const base = path.basename(file, path.extname(file));
+  let out = path.join(outDir, `${base} (estabilizado).mp4`);
+  for (let i = 2; fs.existsSync(out); i++) out = path.join(outDir, `${base} (estabilizado ${i}).mp4`);
+  const trf = path.join(ff.WORK_DIR, `stab-${Date.now()}.trf`);
+  const { filterPath } = require('./engine/lut');
+  const range = ['-ss', String(Math.max(0, from || 0)), '-t', String(Math.max(0.1, dur)), '-i', file];
+  const send = (p) => { if (win) win.webContents.send('stab:progress', p); };
+  stabJob = { cancel: () => {} };
+  try {
+    // 1) analisa o tremido
+    stabJob = ff.runWithProgress(['-hide_banner', '-y', '-nostdin', ...range, '-vf', `vidstabdetect=shakiness=${L.shakiness}:accuracy=15:result=${filterPath(trf)}`, '-an', '-f', 'null', '-progress', 'pipe:1', '-nostats', '-'], dur, (p) => send(p * 0.45));
+    await stabJob.done;
+    // 2) corrige (com um zoom mínimo automático para não aparecer borda preta)
+    const tmp = out + '.part.mp4';
+    stabJob = ff.runWithProgress(['-hide_banner', '-y', '-nostdin', ...range,
+      '-vf', `vidstabtransform=input=${filterPath(trf)}:smoothing=${L.smoothing}:optzoom=1:zoomspeed=0.2:interpol=bicubic,unsharp=5:5:0.5:3:3:0.3,format=yuv420p`,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', '-progress', 'pipe:1', '-nostats', tmp], dur, (p) => send(0.45 + p * 0.55));
+    await stabJob.done;
+    fs.renameSync(tmp, out);
+    send(1);
+    return { output: out };
+  } catch (err) {
+    fs.rm(out + '.part.mp4', { force: true }, () => {});
+    return err.cancelled ? { cancelled: true } : { error: err.message, details: err.details || '' };
+  } finally {
+    stabJob = null;
+    fs.rm(trf, { force: true }, () => {});
+  }
+});
+ipcMain.handle('video:stabilize-cancel', () => { if (stabJob) stabJob.cancel(); });
 
 // ---------- modelos de GC ----------
 const templatesDir = () => { const d = path.join(app.getPath('userData'), 'modelos'); fs.mkdirSync(d, { recursive: true }); return d; };

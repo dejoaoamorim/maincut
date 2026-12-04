@@ -140,6 +140,7 @@
         <div class="about-head"><img src="assets/logo.png" alt="">
           <div><h2>maincut</h2><p class="hint">Versão ${MC.escape(version)}</p>
             <button class="update-btn" data-ab="update">Procurar atualização</button></div></div>
+        <div id="updBox"></div>
         <p class="hint" style="margin-top:14px">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho.</p>
         <p class="hint">Desenvolvido por <b>João Pedro Amorim</b> e <b>Claude</b> (Anthropic).</p>
         <div class="about-sep"></div>
@@ -154,10 +155,89 @@
     const b = e.target.closest('[data-ab]');
     if (!b || !document.getElementById('aboutModal')) return;
     if (b.dataset.ab === 'close') root.innerHTML = '';
-    if (b.dataset.ab === 'update') MC.toast('A atualização automática chega na próxima versão do maincut.', 3500);
+    if (b.dataset.ab === 'update') checkUpdate(true);
+    if (b.dataset.ab === 'updGet') downloadUpdate();
+    if (b.dataset.ab === 'updInstall') installUpdate();
     if (b.dataset.ab === 'send') sendSupport(b);
   });
   root.addEventListener('keydown', (e) => { if (e.target.id === 'supportEmail' && e.key === 'Enter') root.querySelector('[data-ab="send"]').click(); });
+
+  // ---------- atualização automática ----------
+  let upd = null; // { state: 'checking'|'none'|'available'|'downloading'|'ready'|'error', info, p, msg }
+  const mb = (n) => (n / 1048576).toFixed(0) + ' MB';
+  /** Só o trecho "Novidades da X" das notas da versão (o resto é instrução de instalação). */
+  function newsOf(info) {
+    const notes = String(info.notes || '').replace(/\r/g, '');
+    const blocks = notes.split(/\n(?=\*\*)/);
+    const mine = blocks.find((b) => b.startsWith(`**Novidades da ${info.version}**`)) || blocks.find((b) => /^\*\*Novidades/.test(b));
+    return mine ? mine.replace(/\*\*/g, '').trim() : '';
+  }
+  function updHtml() {
+    if (!upd) return '';
+    const i = upd.info || {};
+    switch (upd.state) {
+      case 'checking': return '<p class="hint upd-msg">Procurando versão nova…</p>';
+      case 'none': return `<p class="hint upd-msg">Você já está na versão mais nova.</p>`;
+      case 'error': return `<p class="hint warn upd-msg">Não foi possível procurar atualização${upd.offline ? ' (sem internet?)' : ''}. ${MC.escape(upd.msg || '')}</p>`;
+      case 'available': return `<div class="upd-card"><b>Versão ${MC.escape(i.version)} disponível</b>${i.size ? `<span class="hint"> · ${mb(i.size)}</span>` : ''}
+          ${newsOf(i) ? `<div class="upd-notes">${MC.escape(newsOf(i)).replace(/\n/g, '<br>')}</div>` : ''}
+          <button class="small-btn" data-ab="updGet">Baixar e instalar</button></div>`;
+      case 'downloading': return `<div class="upd-card"><b>Baixando a versão ${MC.escape(i.version)}…</b><div class="progress"><div id="updBar" style="width:${(upd.p * 100).toFixed(1)}%"></div></div></div>`;
+      case 'ready': return `<div class="upd-card"><b>Versão ${MC.escape(i.version)} pronta</b><p class="hint" style="margin:4px 0 8px">O maincut fecha, instala a versão nova e abre de novo sozinho.</p><button class="small-btn" data-ab="updInstall">Instalar agora</button></div>`;
+    }
+    return '';
+  }
+  function showUpd() { const box = document.getElementById('updBox'); if (box) box.innerHTML = updHtml(); }
+  async function checkUpdate(manual) {
+    if (upd && (upd.state === 'downloading' || upd.state === 'ready')) { showUpd(); return upd; }
+    upd = { state: 'checking' };
+    if (manual) showUpd();
+    const r = await window.mc.updateCheck().catch((e) => ({ error: e.message }));
+    if (r.available) upd = { state: 'available', info: r };
+    else if (r.upToDate) upd = { state: 'none' };
+    else upd = { state: 'error', msg: r.error, offline: r.offline };
+    showUpd();
+    return upd;
+  }
+  async function downloadUpdate() {
+    upd = { state: 'downloading', info: upd.info, p: 0 };
+    showUpd();
+    const r = await window.mc.updateDownload();
+    upd = r.ok ? { state: 'ready', info: upd.info } : { state: 'error', msg: r.error };
+    showUpd();
+  }
+  window.mc.on('update:progress', (p) => { if (upd && upd.state === 'downloading') { upd.p = p; const b = document.getElementById('updBar'); if (b) b.style.width = (p * 100).toFixed(1) + '%'; } });
+  async function installUpdate() {
+    if (S.dirty) {
+      const r = await window.mc.confirm({ message: 'Salvar o projeto antes de atualizar?', buttons: ['Salvar', 'Não salvar', 'Cancelar'] });
+      if (r === 2) return;
+      if (r === 0 && !(await MC.saveProject())) return;
+    }
+    const r = await window.mc.updateInstall();
+    if (r && r.error) { upd = { state: 'error', msg: r.error }; showUpd(); }
+  }
+  // na abertura: procura sozinho uma vez por dia e avisa com uma faixa discreta
+  setTimeout(async () => {
+    let lastCheck = 0;
+    try { lastCheck = Number(localStorage.getItem('mc.updCheck')) || 0; } catch (_) {}
+    if (Date.now() - lastCheck < 20 * 3600 * 1000) return;
+    try { localStorage.setItem('mc.updCheck', String(Date.now())); } catch (_) {}
+    const u = await checkUpdate(false);
+    if (!u || u.state !== 'available') return;
+    let skip = '';
+    try { skip = localStorage.getItem('mc.updSkip') || ''; } catch (_) {}
+    if (skip === u.info.version) return;
+    const bar = document.createElement('div');
+    bar.className = 'update-banner';
+    bar.innerHTML = `${MC_icon('download', 15)}<span>Versão nova do maincut: <b>${MC.escape(u.info.version)}</b></span><button data-ub="see">Ver</button><button data-ub="later" title="Lembrar depois">${MC_icon('x', 13)}</button>`;
+    document.body.appendChild(bar);
+    bar.addEventListener('click', (e) => {
+      const k = e.target.closest('[data-ub]');
+      if (!k) return;
+      bar.remove();
+      if (k.dataset.ub === 'see') { MC.openAbout(); showUpd(); }
+    });
+  }, 8000);
   async function sendSupport(btn) {
     const input = document.getElementById('supportEmail');
     const msg = document.getElementById('supportMsg');

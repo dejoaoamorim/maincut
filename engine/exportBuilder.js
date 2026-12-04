@@ -16,6 +16,7 @@ const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interfac
 // módulo de efeitos: require no Node, window.MCEffects na interface
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 const TR = () => (typeof module !== 'undefined' && module.exports ? require('./transitions') : window.MCTrans);
+const LUT = () => (typeof module !== 'undefined' && module.exports ? require('./lut') : window.MCLut);
 
 function even(n) {
   n = Math.max(2, Math.round(n));
@@ -157,6 +158,15 @@ function buildExport(project, opts) {
     let k = 0;
     for (const track of visualTracks) {
       if (track.hidden) continue;
+      if (track.subtitles && opts.subtitleLists && opts.subtitleLists[track.id]) {
+        // legendas: todas as imagens da trilha numa lista do concat (um único vídeo transparente)
+        const idx = inputs.length;
+        inputs.push(['-f', 'concat', '-safe', '0', '-i', opts.subtitleLists[track.id]]);
+        filters.push(`[${idx}:v]fps=${fps},scale=${W}:${H},format=rgba[v${k}]`);
+        filters.push(`[${last}][v${k}]overlay=x=0:y=0:eof_action=pass:repeatlast=0[o${k}]`);
+        last = `o${k}`; k++;
+        continue;
+      }
       const clips = project.clips
         .filter((c) => c.trackId === track.id)
         .sort((a, b) => a.start - b.start);
@@ -225,7 +235,8 @@ function buildExport(project, opts) {
             cur = `[${base}a${ai}]`;
           }
         });
-        const fx = FX().videoFilters(clip.adjust);
+        const lk = FX().lutKey(clip.adjust);
+        const fx = FX().videoFilters(clip.adjust, { lutFile: lk && opts.lutFiles ? opts.lutFiles[lk] : null, filterPath: LUT().filterPath });
         chain.push(...fx.before);
         if (fx.vignette) {
           if (fx.keyed) {
@@ -258,6 +269,7 @@ function buildExport(project, opts) {
         const blur = (clip.adjust && clip.adjust.blur) || 0;
         if (blur > 0) post.push(`gblur=sigma=${num((blur * H) / REF_H, 2)}`);
         post.push(`scale=${even(g.w)}:${even(g.h)}`);
+        if (fx.grain) post.push(...fx.grain);
         post.push('format=rgba');
         const opacity = clip.opacity == null ? 1 : clip.opacity;
         if (opacity < 1) post.push(`colorchannelmixer=aa=${num(opacity, 3)}`);
@@ -352,6 +364,8 @@ function buildExport(project, opts) {
     args.push('-pix_fmt', 'yuv420p', '-r', String(fps), '-c:a', 'libopus', '-b:a', '160k');
   } else {
     args.push(...videoEncoderArgs(opts.encoder || 'libx264', opts.quality || 'alta'));
+    // com granulação, o x264 é ajustado para não alisar o grão
+    if ((opts.encoder || 'libx264') === 'libx264' && project.clips.some((c) => c.adjust && c.adjust.grain > 0)) args.push('-tune', 'grain');
     args.push('-pix_fmt', 'yuv420p', '-r', String(fps), '-c:a', 'aac', '-b:a', '192k');
     if (format === 'mp4') args.push('-movflags', '+faststart');
   }

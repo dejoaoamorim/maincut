@@ -20,6 +20,22 @@
     uniform mat3 u_matrix;
     uniform vec3 u_key;
     uniform float u_keyOn, u_sim, u_blend;
+    uniform sampler2D u_lut;
+    uniform float u_lutOn, u_lutN, u_lutAmt, u_grain, u_seed;
+
+    // LUT 3D guardada numa tira 2D (fatias de azul lado a lado): interpolação trilinear
+    vec3 lutLookup(vec3 c) {
+      float n = u_lutN;
+      float b = clamp(c.b, 0.0, 1.0) * (n - 1.0);
+      float b0 = floor(b);
+      float b1 = min(b0 + 1.0, n - 1.0);
+      float x = clamp(c.r, 0.0, 1.0) * (n - 1.0) + 0.5;
+      float y = (clamp(c.g, 0.0, 1.0) * (n - 1.0) + 0.5) / n;
+      vec3 s0 = texture2D(u_lut, vec2((b0 * n + x) / (n * n), y)).rgb;
+      vec3 s1 = texture2D(u_lut, vec2((b1 * n + x) / (n * n), y)).rgb;
+      return mix(s0, s1, b - b0);
+    }
+    float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
     vec2 uvOf(vec3 c) {
       float y = dot(c, vec3(0.299, 0.587, 0.114));
@@ -46,6 +62,8 @@
       c = clamp(vec3(y2) + (c - vec3(y)) * u_sat, 0.0, 1.0);
       c = clamp(u_matrix * c, 0.0, 1.0);
       c = u_lift + c * (1.0 - u_lift);
+      if (u_lutOn > 0.5) c = mix(c, lutLookup(c), u_lutAmt);
+      if (u_grain > 0.0) c = clamp(c + (rnd(gl_FragCoord.xy + vec2(u_seed, u_seed * 1.7)) - 0.5) * 2.0 * u_grain, 0.0, 1.0);
       if (u_vig > 0.0) {
         vec2 p = (v_uv - 0.5) * u_out;
         float dn = length(p) / length(u_out * 0.5);
@@ -55,7 +73,38 @@
       gl_FragColor = vec4(c * a, a);
     }`;
 
-  let gl = null, prog = null, tex = null, U = {}, canvas = null, failed = false;
+  let gl = null, prog = null, tex = null, lutTex = null, U = {}, canvas = null, failed = false;
+  // LUTs carregadas para a prévia: arquivo -> { size, ready } (a textura atual fica em lutTex)
+  const luts = new Map();
+  let lutBound = null;
+  function lutFor(file) {
+    let l = luts.get(file);
+    if (!l) {
+      l = { ready: false };
+      luts.set(file, l);
+      window.mc.lutRead(file).then((text) => {
+        if (!text) { l.error = true; return; }
+        try { l.strip = window.MCLut.toStrip(window.MCLut.parseCube(text)); l.ready = true; MC.redraw && MC.redraw(); } catch (_) { l.error = true; }
+      });
+    }
+    return l.ready ? l : null;
+  }
+  function bindLut(file, l) {
+    gl.activeTexture(gl.TEXTURE1);
+    if (!lutTex) {
+      lutTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    } else gl.bindTexture(gl.TEXTURE_2D, lutTex);
+    if (lutBound !== file) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, l.strip.width, l.strip.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, l.strip.pixels);
+      lutBound = file;
+    }
+    gl.activeTexture(gl.TEXTURE0);
+  }
 
   function init() {
     if (gl || failed) return !!gl;
@@ -88,7 +137,7 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      for (const n of ['u_tex', 'u_crop', 'u_texel', 'u_out', 'u_ev', 'u_black', 'u_white', 'u_bright', 'u_contrast', 'u_sat', 'u_lift', 'u_sharpen', 'u_vig', 'u_matrix', 'u_key', 'u_keyOn', 'u_sim', 'u_blend']) U[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['u_tex', 'u_crop', 'u_texel', 'u_out', 'u_ev', 'u_black', 'u_white', 'u_bright', 'u_contrast', 'u_sat', 'u_lift', 'u_sharpen', 'u_vig', 'u_matrix', 'u_key', 'u_keyOn', 'u_sim', 'u_blend', 'u_lut', 'u_lutOn', 'u_lutN', 'u_lutAmt', 'u_grain', 'u_seed']) U[n] = gl.getUniformLocation(prog, n);
       return true;
     } catch (err) {
       console.warn('maincut: efeitos na prévia sem WebGL —', err.message);
@@ -100,7 +149,7 @@
   /** O clipe usa algum efeito além dos básicos do CSS? (com WebGL tudo passa pelo shader) */
   function hasEffects(adjust) {
     const a = adjust || {};
-    return !!(a.brightness || a.contrast || a.saturation || a.exposure || a.blacks || a.whites || a.temperature || a.tint || a.filter || a.sharpen || a.vignette || (a.chroma && a.chroma.color));
+    return !!(a.brightness || a.contrast || a.saturation || a.exposure || a.blacks || a.whites || a.temperature || a.tint || a.filter || a.sharpen || a.vignette || a.grain || (a.lut && a.lut.file) || (a.chroma && a.chroma.color));
   }
 
   /**
@@ -141,6 +190,16 @@
       gl.uniform1f(U.u_sim, p.chroma.similarity);
       gl.uniform1f(U.u_blend, p.chroma.blend);
     }
+    const lt = p.lut ? lutFor(p.lut.file) : null;
+    gl.uniform1f(U.u_lutOn, lt ? 1 : 0);
+    if (lt) {
+      bindLut(p.lut.file, lt);
+      gl.uniform1i(U.u_lut, 1);
+      gl.uniform1f(U.u_lutN, lt.strip.size);
+      gl.uniform1f(U.u_lutAmt, p.lut.amount / 100);
+    }
+    gl.uniform1f(U.u_grain, p.grain);
+    gl.uniform1f(U.u_seed, ((MC.state && MC.state.time) || 0) * 61.7 % 997);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return canvas;
   }

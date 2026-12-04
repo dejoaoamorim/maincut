@@ -208,8 +208,18 @@
   }
 
   function renderPanel() {
+    // painéis que moram em outros arquivos (legendas) se registram em MC.extraPanels
+    const extra = MC.extraPanels && MC.extraPanels[current];
+    if (extra) { const keep = panel.querySelector('.panel-body'); const top = keep ? keep.scrollTop : 0; panel.innerHTML = extra(); const nb = panel.querySelector('.panel-body'); if (nb) nb.scrollTop = top; return; }
     panel.innerHTML = current === 'media' ? mediaPanel() : current === 'text' ? textPanel() : current === 'templates' ? templatesPanel() : current === 'transitions' ? transitionsPanel() : canvasPanel();
   }
+  MC.renderLeftPanel = renderPanel;
+  MC.leftPanelCurrent = () => current;
+  MC.showLeftPanel = (name) => {
+    current = name;
+    document.querySelectorAll('.side-tab').forEach((x) => x.classList.toggle('active', x.dataset.panel === name));
+    renderPanel();
+  };
 
   // ---------- eventos ----------
   document.getElementById('sidebar').addEventListener('click', (e) => {

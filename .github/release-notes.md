@@ -1,5 +1,12 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.5.0**
+- Legendas automáticas por IA, sem internet: painel Legendas, trilha própria, 1 ou 2 linhas, estilo único para todas (fonte, tamanho, cor, contorno, tarja e posição), correção do texto na lista, salvar e importar .srt. Na primeira vez o app baixa o modelo de fala (~490 MB)
+- Atualização automática: o botão Procurar atualização (menu Sobre) baixa e instala a versão nova; na abertura o app avisa quando há versão nova
+- LUT de cor (.cube) com intensidade
+- Granulação de filme
+- Estabilizar vídeo (leve, média ou forte)
+
 **Novidades da 0.4.2**
 - Suporte do menu Sobre envia direto pelo Web3Forms
 
