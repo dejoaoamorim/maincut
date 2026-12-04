@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; font-src 'self' file: data:" />
   <title>maincut</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -15,6 +16,8 @@
       <button data-action="open" title="Abrir projeto (Ctrl+O)">Abrir</button>
       <button data-action="save" title="Salvar (Ctrl+S)">Salvar</button>
       <button data-action="saveAs" title="Salvar como (Ctrl+Shift+S)">Salvar como</button>
+      <button data-action="shortcuts" title="Ver e mudar os atalhos do teclado">Atalhos</button>
+      <button data-action="about" title="Sobre o maincut e suporte">Sobre</button>
     </div>
     <div class="project-name"><input id="projectName" spellcheck="false" /><span id="dirtyDot" title="Alterações não salvas">●</span></div>
     <div class="top-right">
@@ -29,6 +32,7 @@
       <button class="side-tab active" data-panel="media"><i data-icon="folder"></i><span>Mídia</span></button>
       <button class="side-tab" data-panel="text"><i data-icon="type"></i><span>Texto</span></button>
       <button class="side-tab" data-panel="templates"><i data-icon="layers"></i><span>Modelos</span></button>
+      <button class="side-tab" data-panel="transitions"><i data-icon="transition"></i><span>Transições</span></button>
       <button class="side-tab" data-panel="canvas"><i data-icon="frame"></i><span>Tela</span></button>
     </nav>
     <section id="leftPanel"></section>
@@ -63,6 +67,8 @@
     </section>
 
     <aside id="inspector"></aside>
+    <div class="col-resizer" id="resizeLeft" title="Arraste para mudar a largura"></div>
+    <div class="col-resizer" id="resizeRight" title="Arraste para mudar a largura"></div>
   </main>
 
   <section id="timelineArea">
@@ -77,6 +83,7 @@
       <button class="icon" data-action="group" title="Agrupar textos, formas e imagens (Ctrl+G)" data-icon="group"></button>
       <span class="sep"></span>
       <button class="toggle" id="snapToggle" title="Encaixar nas bordas dos clipes">Ímã</button>
+      <button class="toggle" id="snapCanvasToggle" title="Na prévia: encaixar textos, formas e imagens no centro, nas bordas da tela e nos outros objetos" style="margin-left:4px">Ímã na tela</button>
       <div class="grow"></div>
       <button class="small" data-action="addTrack:text">+ Texto</button>
       <button class="small" data-action="addTrack:video">+ Vídeo</button>
@@ -96,6 +103,7 @@
           <div id="playhead"><div class="ph-head"></div></div>
         </div>
       </div>
+      <div id="meterBox" title="Nível do áudio (L e R) durante a reprodução"><canvas id="meter"></canvas><div class="col-resizer" id="resizeMeter"></div></div>
     </div>
   </section>
 
@@ -104,6 +112,7 @@
   <div id="dropOverlay"><div>Solte para importar</div></div>
 
   <script src="../engine/effects.js"></script>
+  <script src="../engine/transitions.js"></script>
   <script src="../engine/exportBuilder.js"></script>
   <script src="js/icons.js"></script>
   <script src="js/state.js"></script>
@@ -114,6 +123,7 @@
   <script src="js/timelines.js"></script>
   <script src="js/panels.js"></script>
   <script src="js/templates.js"></script>
+  <script src="js/extras.js"></script>
   <script src="js/inspector.js"></script>
   <script src="js/export.js"></script>
   <script src="js/app.js"></script>

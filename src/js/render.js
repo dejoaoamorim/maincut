@@ -35,6 +35,40 @@
   };
   MC.layoutPreview = layout;
 
+  // ---------- medidor de áudio: o som da prévia passa por um analisador ----------
+  let actx = null, master = null, anL = null, anR = null;
+  const buf = new Float32Array(2048);
+  function route(el) {
+    if (!actx || el._routed) return;
+    try { actx.createMediaElementSource(el).connect(master); el._routed = true; } catch (_) { /* segue sem medidor */ }
+  }
+  function startAudioGraph() {
+    if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
+    try {
+      actx = new AudioContext();
+      master = actx.createGain();
+      master.channelCount = 2; master.channelCountMode = 'explicit'; master.channelInterpretation = 'speakers';
+      const split = actx.createChannelSplitter(2);
+      anL = actx.createAnalyser(); anR = actx.createAnalyser();
+      anL.fftSize = anR.fftSize = 2048;
+      master.connect(actx.destination);
+      master.connect(split);
+      split.connect(anL, 0); split.connect(anR, 1);
+      for (const el of els.values()) route(el);
+      for (const el of cleanEls.values()) route(el);
+    } catch (_) { actx = null; }
+  }
+  /** Pico de cada canal em dB (L, R). */
+  MC.audioLevels = () => {
+    if (!actx) return null;
+    return [anL, anR].map((an) => {
+      an.getFloatTimeDomainData(buf);
+      let m = 0;
+      for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > m) m = v; }
+      return m > 1e-5 ? 20 * Math.log10(m) : -90;
+    });
+  };
+
   // ---------- elementos de mídia ----------
   function elementFor(clip, media) {
     let el = els.get(clip.id);
@@ -48,6 +82,7 @@
       el.addEventListener('seeked', () => { needsDraw = true; });
       el.addEventListener('loadeddata', () => { needsDraw = true; });
       els.set(clip.id, el);
+      route(el);
     }
     return el;
   }
@@ -126,6 +161,7 @@
       el.src = MC.fileUrl(file);
       el.dataset.src = file;
       cleanEls.set(clip.id, el);
+      route(el);
     }
     return el;
   }
@@ -152,12 +188,22 @@
   function syncMedia(t) {
     const p = MC.state.project;
     const playing = MC.state.playing;
+    const tplan = MCTrans.plan(p);
     for (const clip of p.clips) {
       if (clip.type !== 'video' && clip.type !== 'audio') continue;
       const media = MC.mediaById(clip.mediaId);
       if (!media || MC.state.missing.has(media.id)) continue;
       const track = MC.trackById(clip.trackId);
       const active = t >= clip.start && t < clip.start + clip.length;
+      const post = (tplan[clip.id] && tplan[clip.id].post) || 0;
+      if (post && t >= clip.start + clip.length && t < clip.start + clip.length + post) {
+        // transição: o vídeo que sai fica parado no último quadro
+        const el = elementFor(clip, media);
+        el.muted = true;
+        const last = (clip.inPoint || 0) + clip.length * (clip.speed || 1) - 1 / 30;
+        drive(el, clip, false, last, false, last);
+        continue;
+      }
       const near = t >= clip.start - 1.5 && t < clip.start + clip.length;
       if (!active && !near) {
         const el = els.get(clip.id); if (el && !el.paused) el.pause();
@@ -218,18 +264,38 @@
   const geoms = new Map(); // clip.id -> última geometria desenhada (para áreas e conta-gotas)
   const areaBuf = document.createElement('canvas');
 
-  function drawVisual(clip, media, bgBlur) {
+  /** Cor da transição (para preto / para branco) por cima de uma área já desenhada. */
+  function colorOver(mo, x, y, w, h) {
+    if (!mo || !mo.color || mo.color.amt <= 0.001) return;
+    ctx.save();
+    ctx.filter = 'none';
+    ctx.globalAlpha *= mo.color.amt;
+    ctx.fillStyle = mo.color.hex;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  function drawVisual(clip, media, bgBlur, mo) {
     const src = sourceOf(clip, media);
     if (!src) return;
     const crop = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
     const sx = crop.l * src.w, sy = crop.t * src.h;
     const sw = Math.max(1, src.w * (1 - crop.l - crop.r)), sh = Math.max(1, src.h * (1 - crop.t - crop.b));
     const tr = clip.transform;
+    if (mo && mo.alpha <= 0.001) return E.clipGeometry(clip, { width: src.w, height: src.h }, W, H);
     if (bgBlur) {
       const s = Math.max(W / sw, H / sh);
       ctx.save();
+      if (mo) {
+        ctx.globalAlpha *= mo.alpha;
+        ctx.translate(mo.dx * W, mo.dy * H);
+        if (mo.wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, W * mo.wipe, H); ctx.clip(); }
+      }
+      ctx.save();
       ctx.filter = `blur(${Math.round(H / 30)}px)`;
       ctx.drawImage(src.el, sx, sy, sw, sh, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s);
+      ctx.restore();
+      colorOver(mo, 0, 0, W, H);
       ctx.restore();
     }
     const g = E.clipGeometry(clip, { width: src.w, height: src.h }, W, H);
@@ -257,14 +323,30 @@
     }
     const fx = tr.flipH ? -1 : 1, fy = tr.flipV ? -1 : 1;
     ctx.save();
-    ctx.globalAlpha = clip.opacity == null ? 1 : clip.opacity;
+    ctx.globalAlpha = (clip.opacity == null ? 1 : clip.opacity) * (mo ? mo.alpha : 1);
     ctx.filter = cssFilter;
-    ctx.translate(g.cx, g.cy);
+    ctx.translate(g.cx + (mo ? mo.dx * W : 0), g.cy + (mo ? mo.dy * H : 0));
+    if (mo && mo.scale !== 1) ctx.scale(mo.scale, mo.scale);
+    if (mo && mo.wipe < 1) {
+      // cortina: revela da esquerda para a direita (caixa já girada, como na exportação)
+      const bw = Math.abs(g.w * Math.cos(g.rad)) + Math.abs(g.h * Math.sin(g.rad));
+      const bh = Math.abs(g.w * Math.sin(g.rad)) + Math.abs(g.h * Math.cos(g.rad));
+      ctx.beginPath(); ctx.rect(-bw / 2, -bh / 2, bw * mo.wipe, bh); ctx.clip();
+    }
     ctx.rotate(g.rad);
     ctx.save();
     ctx.scale(fx, fy);
     ctx.drawImage(img, ix, iy, iw, ih, -g.w / 2, -g.h / 2, g.w, g.h);
+    if (mo && mo.blur > 0.001) {
+      // zoom com desfoque: mistura uma cópia desfocada (mesmo peso da exportação)
+      ctx.save();
+      ctx.globalAlpha *= mo.blur;
+      ctx.filter = `blur(${(H / 40).toFixed(1)}px)`;
+      ctx.drawImage(img, ix, iy, iw, ih, -g.w / 2, -g.h / 2, g.w, g.h);
+      ctx.restore();
+    }
     ctx.restore();
+    colorOver(mo, -g.w / 2, -g.h / 2, g.w, g.h);
     // áreas de desfoque e de logotipo (coordenadas no quadro já espelhado)
     for (const ar of clip.areas || []) {
       const rx = -g.w / 2 + ar.x * g.w, ry = -g.h / 2 + ar.y * g.h, rw = ar.w * g.w, rh = ar.h * g.h;
@@ -458,18 +540,24 @@
     ctx.fillRect(0, 0, W, H);
     const lowestVideo = p.tracks.filter((tr) => tr.kind === 'video').slice(-1)[0];
     const visualTracks = p.tracks.filter((tr) => tr.kind !== 'audio').slice().reverse();
+    const tplan = MCTrans.plan(p);
     selBox = null;
     for (const track of visualTracks) {
       if (track.hidden) continue;
       for (const clip of MC.clipsOn(track.id)) {
-        if (t < clip.start || t >= clip.start + clip.length) continue;
+        const ext = tplan[clip.id] || { pre: 0, post: 0 };
+        if (t < clip.start - ext.pre || t >= clip.start + clip.length + ext.post) continue;
         let box = null;
         if (MC.isGraphic(clip.type)) {
+          if (t < clip.start || t >= clip.start + clip.length) continue;
           box = MC.drawGraphic(ctx, clip, W, H, t - clip.start);
         } else {
           const media = MC.mediaById(clip.mediaId);
           if (!media || MC.state.missing.has(media.id)) continue;
-          box = drawVisual(clip, media, p.canvas.bgBlur && lowestVideo && track.id === lowestVideo.id);
+          const m = MCTrans.motion(clip, tplan);
+          const mo = MCTrans.hasMotion(m) ? MCTrans.motionAt(m, t) : null;
+          box = drawVisual(clip, media, p.canvas.bgBlur && lowestVideo && track.id === lowestVideo.id, mo);
+          if (t < clip.start || t >= clip.start + clip.length) box = null; // fora do clipe: não seleciona
         }
         if (box && MC.state.selection.size === 1 && MC.state.selection.has(clip.id)) {
           selBox = { ...box, clipId: clip.id };
@@ -495,6 +583,7 @@
       ctx.restore();
     }
     drawAreaOverlay();
+    drawGuides();
     ctx.restore();
     document.getElementById('previewEmpty').style.display = p.clips.length ? 'none' : '';
     return true;
@@ -518,6 +607,7 @@
 
   MC.play = () => {
     if (MC.state.playing) return;
+    startAudioGraph();
     if (MC.state.time >= MC.duration() - 0.01) MC.state.time = 0;
     MC.state.playing = true;
     playStartWall = performance.now();
@@ -565,27 +655,85 @@
     const dx = pt.x - box.cx, dy = pt.y - box.cy, c = Math.cos(-box.rad || 0), s = Math.sin(-box.rad || 0);
     return { x: dx * c - dy * s, y: dx * s + dy * c };
   }
-  function hitClipAt(pt) {
-    // de cima para baixo: o primeiro visível que contém o ponto
-    const p = MC.state.project, t = MC.state.time;
+  /** Caixa de um clipe na tela (sem animação). */
+  function boxOf(clip) {
+    if (MC.isGraphic(clip.type)) return MC.graphicClipBox(ctx, clip, W, H);
+    const media = MC.mediaById(clip.mediaId);
+    if (!media) return null;
+    const src = sourceOf(clip, media);
+    return E.clipGeometry(clip, src ? { width: src.w, height: src.h } : media, W, H);
+  }
+  /** Clipes visíveis agora, de cima para baixo. */
+  function visibleClips() {
+    const p = MC.state.project, t = MC.state.time, out = [];
     for (const track of p.tracks.filter((tr) => tr.kind !== 'audio')) {
       if (track.hidden) continue;
-      for (const clip of MC.clipsOn(track.id)) {
-        if (t < clip.start || t >= clip.start + clip.length) continue;
-        let box;
-        if (MC.isGraphic(clip.type)) {
-          box = MC.graphicClipBox(ctx, clip, W, H);
-        } else {
-          const media = MC.mediaById(clip.mediaId);
-          if (!media) continue;
-          const src = sourceOf(clip, media);
-          box = E.clipGeometry(clip, src ? { width: src.w, height: src.h } : media, W, H);
-        }
-        const l = local(pt, box);
-        if (Math.abs(l.x) <= box.w / 2 && Math.abs(l.y) <= box.h / 2) return clip;
-      }
+      for (const clip of MC.clipsOn(track.id)) if (t >= clip.start && t < clip.start + clip.length) out.push(clip);
+    }
+    return out;
+  }
+  function hitClipAt(pt) {
+    // de cima para baixo: o primeiro visível que contém o ponto
+    for (const clip of visibleClips()) {
+      const box = boxOf(clip);
+      if (!box) continue;
+      const l = local(pt, box);
+      if (Math.abs(l.x) <= box.w / 2 && Math.abs(l.y) <= box.h / 2) return clip;
     }
     return null;
+  }
+
+  // ---------- ímã na tela: centro, bordas da tela e outros objetos ----------
+  MC.state.snapCanvas = (() => { try { return localStorage.getItem('mc.snapCanvas') !== '0'; } catch (_) { return true; } })();
+  const snapCanvasBtn = document.getElementById('snapCanvasToggle');
+  snapCanvasBtn.classList.toggle('on', MC.state.snapCanvas);
+  snapCanvasBtn.addEventListener('click', () => {
+    MC.state.snapCanvas = !MC.state.snapCanvas;
+    snapCanvasBtn.classList.toggle('on', MC.state.snapCanvas);
+    try { localStorage.setItem('mc.snapCanvas', MC.state.snapCanvas ? '1' : '0'); } catch (_) {}
+  });
+  const extent = (b) => {
+    const c = Math.abs(Math.cos(b.rad || 0)), s = Math.abs(Math.sin(b.rad || 0));
+    return { hw: (b.w * c + b.h * s) / 2, hh: (b.w * s + b.h * c) / 2 };
+  };
+  /** Alvos de encaixe: linhas verticais (x) e horizontais (y) em pixels do canvas. */
+  function snapTargets(exceptId) {
+    const xs = [0, W / 2, W], ys = [0, H / 2, H];
+    for (const c of visibleClips()) {
+      if (c.id === exceptId) continue;
+      const b = boxOf(c);
+      if (!b) continue;
+      const e = extent(b);
+      xs.push(b.cx - e.hw, b.cx, b.cx + e.hw);
+      ys.push(b.cy - e.hh, b.cy, b.cy + e.hh);
+    }
+    return { xs, ys };
+  }
+  /** Encaixa a caixa (centro cx, cy) nos alvos; devolve o deslocamento e as guias a desenhar. */
+  function snapMove(cx, cy, ext, targets) {
+    const thr = 7 * (W / Math.max(1, canvas.getBoundingClientRect().width));
+    const best = (vals, edges) => {
+      let r = null;
+      for (const v of vals) for (const e of edges) {
+        const d = v - e;
+        if (Math.abs(d) < thr && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, at: v };
+      }
+      return r;
+    };
+    const bx = best(targets.xs, [cx - ext.hw, cx, cx + ext.hw]);
+    const by = best(targets.ys, [cy - ext.hh, cy, cy + ext.hh]);
+    return { dx: bx ? bx.d : 0, dy: by ? by.d : 0, guides: { x: bx ? bx.at : null, y: by ? by.at : null } };
+  }
+  function drawGuides() {
+    const gd = MC.state.guides;
+    if (!gd) return;
+    ctx.save();
+    ctx.strokeStyle = '#ff3d9a';
+    ctx.lineWidth = Math.max(1, W / 900);
+    ctx.setLineDash([Math.max(4, W / 200), Math.max(3, W / 300)]);
+    if (gd.x != null) { ctx.beginPath(); ctx.moveTo(gd.x, 0); ctx.lineTo(gd.x, H); ctx.stroke(); }
+    if (gd.y != null) { ctx.beginPath(); ctx.moveTo(0, gd.y); ctx.lineTo(W, gd.y); ctx.stroke(); }
+    ctx.restore();
   }
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -647,14 +795,21 @@
     const start = { pt, x: clip.transform.x, y: clip.transform.y, scale: clip.transform.scale || 1 };
     const box0 = selBox || null;
     const dist0 = box0 ? Math.hypot(pt.x - box0.cx, pt.y - box0.cy) : 1;
+    const mb = boxOf(clip);
+    const targets = MC.state.snapCanvas && mode === 'move' && mb ? snapTargets(clip.id) : null;
+    const ext = mb ? extent(mb) : null;
+    const off = mb ? { x: mb.cx - start.x * W, y: mb.cy - start.y * H } : { x: 0, y: 0 };
     const move = (ev) => {
       const q = toCanvas(ev);
       MC.live(() => {
         if (mode === 'move') {
           let nx = start.x + (q.x - start.pt.x) / W, ny = start.y + (q.y - start.pt.y) / H;
-          // ímã no centro
-          if (Math.abs(nx - 0.5) < 0.012) nx = 0.5;
-          if (Math.abs(ny - 0.5) < 0.012) ny = 0.5;
+          if (targets && !ev.altKey) {
+            // ímã na tela (segure Alt para mover livre)
+            const sn = snapMove(nx * W + off.x, ny * H + off.y, ext, targets);
+            nx += sn.dx / W; ny += sn.dy / H;
+            MC.state.guides = sn.guides;
+          } else MC.state.guides = null;
           clip.transform.x = nx; clip.transform.y = ny;
         } else if (box0) {
           const d = Math.hypot(q.x - box0.cx, q.y - box0.cy);
@@ -665,6 +820,8 @@
     const up = () => {
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
+      MC.state.guides = null;
+      needsDraw = true;
       MC.endEdit();
     };
     canvas.addEventListener('pointermove', move);

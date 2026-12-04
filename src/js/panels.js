@@ -178,8 +178,37 @@
       </div>`;
   }
 
+  // ---------- transições ----------
+  let trDur = (() => { try { return Number(localStorage.getItem('mc.trDur')) || 0.8; } catch (_) { return 0.8; } })();
+  const trTargets = () => MC.selectedClips().filter((c) => c.type === 'video' || c.type === 'image');
+  const prevOf = (c) => S.project.clips.find((o) => o.id !== c.id && o.trackId === c.trackId && (o.type === 'video' || o.type === 'image') && Math.abs(o.start + o.length - c.start) < 0.05);
+  function transitionsPanel() {
+    const sel = trTargets();
+    const cur = sel.length === 1 && sel[0].transition ? sel[0].transition.type : null;
+    const any = sel.some((c) => c.transition);
+    return `<div class="panel-head">Transições</div>
+      <div class="panel-body">
+        <p class="hint" style="margin-top:0">${sel.length ? `Clique numa transição para aplicar na entrada ${sel.length === 1 ? 'do clipe selecionado' : `dos ${sel.length} clipes selecionados`}.` : 'Selecione na timeline o clipe que <b>entra</b> (o segundo do corte) e clique numa transição.'}</p>
+        <div class="trans-grid">${Object.entries(MCTrans.TRANSITIONS).map(([k, t]) => `<button class="trans-card${cur === k ? ' active' : ''}" data-tr="${k}"><div class="demo"><i></i></div>${t.name}</button>`).join('')}</div>
+        <div class="row" style="margin-top:14px"><label>Duração</label>
+          <input type="range" data-trdur min="0.2" max="2" step="0.1" value="${trDur}"><span class="hint" style="width:36px;text-align:right" id="trDurVal">${trDur.toFixed(1)}s</span></div>
+        <button class="action-btn" data-tract="all" ${sel.length === 1 && cur ? '' : 'disabled'} title="Usa a transição do clipe selecionado em todos os cortes da mesma trilha">Aplicar em todos os cortes da trilha</button>
+        <button class="action-btn" data-tract="remove" ${any ? '' : 'disabled'}>${MC_icon('x', 14)} Remover transição</button>
+        <p class="hint" style="margin-top:12px">A transição acontece no corte entre o clipe anterior e o selecionado, na mesma trilha. Dissolver, deslizar, empurrar, cortina e zoom seguram por um instante o último quadro do clipe que sai e o primeiro do que entra.</p>
+      </div>`;
+  }
+  function applyTransition(type) {
+    const sel = trTargets();
+    if (!sel.length) { MC.toast('Selecione na timeline o clipe que entra (o segundo do corte).', 3500); return; }
+    MC.edit(() => sel.forEach((c) => { c.transition = { type, dur: trDur }; }));
+    const alone = sel.filter((c) => !prevOf(c)).length;
+    if (alone) MC.toast(alone === sel.length ? 'Não há clipe colado antes na mesma trilha: a transição vale como entrada sobre o fundo.' : 'Alguns clipes não têm vizinho colado antes: neles a transição vale como entrada.', 4500);
+    else MC.toast(`Transição "${MCTrans.TRANSITIONS[type].name}" aplicada.`);
+    renderPanel();
+  }
+
   function renderPanel() {
-    panel.innerHTML = current === 'media' ? mediaPanel() : current === 'text' ? textPanel() : current === 'templates' ? templatesPanel() : canvasPanel();
+    panel.innerHTML = current === 'media' ? mediaPanel() : current === 'text' ? textPanel() : current === 'templates' ? templatesPanel() : current === 'transitions' ? transitionsPanel() : canvasPanel();
   }
 
   // ---------- eventos ----------
@@ -192,6 +221,21 @@
   });
 
   panel.addEventListener('click', async (e) => {
+    const trb = e.target.closest('[data-tr]');
+    if (trb) { applyTransition(trb.dataset.tr); return; }
+    const tra = e.target.closest('[data-tract]');
+    if (tra) {
+      const sel = trTargets();
+      if (tra.dataset.tract === 'remove') MC.edit(() => sel.forEach((c) => { delete c.transition; }));
+      if (tra.dataset.tract === 'all' && sel[0] && sel[0].transition) {
+        const t = MC.clone(sel[0].transition);
+        let n = 0;
+        MC.edit(() => S.project.clips.forEach((c) => { if (c.trackId === sel[0].trackId && (c.type === 'video' || c.type === 'image') && prevOf(c)) { c.transition = MC.clone(t); n++; } }));
+        MC.toast(`Transição aplicada em ${n} corte(s).`);
+      }
+      renderPanel();
+      return;
+    }
     if (e.target.closest('[data-pact="import"]')) {
       const files = await window.mc.openMediaDialog();
       MC.importFiles(files, false);
@@ -312,11 +356,21 @@
   });
 
   panel.addEventListener('input', (e) => {
+    if (e.target.dataset.trdur !== undefined) {
+      trDur = Number(e.target.value);
+      try { localStorage.setItem('mc.trDur', String(trDur)); } catch (_) {}
+      document.getElementById('trDurVal').textContent = trDur.toFixed(1) + 's';
+      // muda também a duração das transições dos clipes selecionados
+      const sel = trTargets().filter((c) => c.transition);
+      if (sel.length) MC.live(() => sel.forEach((c) => { c.transition.dur = trDur; }));
+      return;
+    }
     const k = e.target.dataset.canvas;
     if (!k) return;
     if (k === 'bg') MC.live((p) => { p.canvas.bg = e.target.value; });
   });
   panel.addEventListener('change', (e) => {
+    if (e.target.dataset.trdur !== undefined) { MC.endEdit(); return; }
     const k = e.target.dataset.canvas;
     if (!k) return;
     if (k === 'bgBlur') MC.edit((p) => { p.canvas.bgBlur = e.target.checked; });
@@ -332,6 +386,7 @@
   });
 
   MC.on('project', renderPanel);
+  MC.on('selection', () => { if (current === 'transitions') renderPanel(); });
   MC.on('templates', () => { if (current === 'templates') renderPanel(); });
   MC.on('change', (d) => { if (current === 'canvas' && !(d && d.live)) renderPanel(); });
   renderPanel();

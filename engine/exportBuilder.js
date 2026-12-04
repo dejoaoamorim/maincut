@@ -15,6 +15,7 @@ const REF_H = 1080;
 const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interface (PNG ou sequência de PNG)
 // módulo de efeitos: require no Node, window.MCEffects na interface
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
+const TR = () => (typeof module !== 'undefined' && module.exports ? require('./transitions') : window.MCTrans);
 
 function even(n) {
   n = Math.max(2, Math.round(n));
@@ -117,6 +118,7 @@ function buildExport(project, opts) {
 
   const inputs = [];
   const filters = [];
+  const tplan = TR().plan(project); // transições: quanto cada clipe se estende e as janelas
   const inputIndex = new Map(); // clip.id -> índice do input
 
   // Trilhas de baixo para cima = ordem de desenho. A lista de trilhas é guardada de cima para baixo.
@@ -135,7 +137,8 @@ function buildExport(project, opts) {
       const m = mediaById[clip.mediaId];
       if (!m) throw new Error('Arquivo de mídia não encontrado no projeto.');
       if (m.type === 'image') {
-        inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length, 3), '-i', m.path]);
+        const e = tplan[clip.id] || {};
+        inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length + (e.pre || 0) + (e.post || 0), 3), '-i', m.path]);
       } else {
         const srcLen = clip.length * (clip.speed || 1);
         // GIF animado vira WebM com transparência: precisa do decodificador libvpx para manter o alfa
@@ -159,8 +162,10 @@ function buildExport(project, opts) {
         .sort((a, b) => a.start - b.start);
       for (const clip of clips) {
         const idx = addInput(clip);
-        const start = num(clip.start, 4);
-        const end = num(clip.start + clip.length, 4);
+        const mo = GRAPHIC.has(clip.type) ? null : TR().motion(clip, tplan);
+        const preX = mo ? mo.pre : 0, postX = mo ? mo.post : 0;
+        const start = num(clip.start - preX, 4);
+        const end = num(clip.start + clip.length + postX, 4);
         const enable = `enable='between(t,${start},${end})'`;
 
         if (GRAPHIC.has(clip.type)) {
@@ -178,6 +183,14 @@ function buildExport(project, opts) {
         const pre = [];
         pre.push(m.type === 'image' ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 5)}`);
         pre.push(`fps=${fps}`);
+        // transição: o clipe aparece um pouco antes / fica um pouco depois, com o quadro congelado
+        if ((mo.pre || mo.post) && m.type !== 'image') {
+          pre.push(`trim=duration=${num(clip.length, 4)}`);
+          const tp = [];
+          if (mo.pre) tp.push(`start_mode=clone:start_duration=${num(mo.pre, 4)}`);
+          if (mo.post) tp.push(`stop_mode=clone:stop_duration=${num(mo.post, 4)}`);
+          pre.push('tpad=' + tp.join(':'));
+        }
         if (crop.l || crop.t || crop.r || crop.b) {
           pre.push(`crop=w=iw*${num(1 - crop.l - crop.r)}:h=ih*${num(1 - crop.t - crop.b)}:x=iw*${num(crop.l)}:y=ih*${num(crop.t)}`);
         }
@@ -230,11 +243,12 @@ function buildExport(project, opts) {
         const src = `s${k}`;
         if (useBgBlur) {
           filters.push(`${cur}${chain.length ? chain.join(',') + ',' : ''}split=2[${src}][bg${k}]`);
+          const bgGeq = motionGeq(clip, tplan, mo, true);
           filters.push(
             `[bg${k}]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=luma_radius=${Math.round(H / 30)}:luma_power=2,` +
-              `setpts=PTS-STARTPTS+${start}/TB[bgv${k}]`
+              `setpts=PTS-STARTPTS+${start}/TB${bgGeq ? ',format=rgba,' + bgGeq : ''}[bgv${k}]`
           );
-          filters.push(`[${last}][bgv${k}]overlay=x=0:y=0:eof_action=pass:repeatlast=0:${enable}[ob${k}]`);
+          filters.push(`[${last}][bgv${k}]overlay=x=${offExpr(0, mo.dx, W)}:y=${offExpr(0, mo.dy, H)}:eof_action=pass:repeatlast=0:${enable}[ob${k}]`);
           last = `ob${k}`;
         } else {
           filters.push(`${cur}${chain.length ? chain.join(',') : 'null'}[${src}]`);
@@ -249,9 +263,22 @@ function buildExport(project, opts) {
         if (opacity < 1) post.push(`colorchannelmixer=aa=${num(opacity, 3)}`);
         if (Math.abs(g.rad) > 1e-4) post.push(`rotate=a=${num(g.rad, 5)}:ow=rotw(${num(g.rad, 5)}):oh=roth(${num(g.rad, 5)}):c=none`);
         post.push(`setpts=PTS-STARTPTS+${start}/TB`);
-        filters.push(`[${src}]${post.join(',')}[v${k}]`);
+        let vlabel = `v${k}`;
+        if (mo.blur) {
+          // zoom com desfoque: mistura uma cópia desfocada, com o peso variando no tempo
+          filters.push(`[${src}]${post.join(',')}[pb${k}]`);
+          filters.push(`[pb${k}]split=2[pbs${k}][pbb${k}]`);
+          const bT = TR().motion(clip, tplan, 'T').blur;
+          filters.push(`[pbb${k}]gblur=sigma=${num(H / 40, 2)},geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(${bT})':${geqEnable(mo)}[pbw${k}]`);
+          filters.push(`[pbs${k}][pbw${k}]overlay=x=0:y=0:format=rgb:eof_action=pass[pbm${k}]`);
+          const rest = motionTail(clip, tplan, mo);
+          filters.push(`[pbm${k}]${rest.length ? rest.join(',') : 'null'}[v${k}]`);
+        } else {
+          post.push(...motionTail(clip, tplan, mo));
+          filters.push(`[${src}]${post.join(',')}[${vlabel}]`);
+        }
         filters.push(
-          `[${last}][v${k}]overlay=x=${num(g.cx, 2)}-overlay_w/2:y=${num(g.cy, 2)}-overlay_h/2:eof_action=pass:repeatlast=0:${enable}[o${k}]`
+          `[${last}][v${k}]overlay=x=${offExpr(g.cx, mo.dx, W)}-overlay_w/2:y=${offExpr(g.cy, mo.dy, H)}-overlay_h/2:eof_action=pass:repeatlast=0:${enable}[o${k}]`
         );
         last = `o${k}`; k++;
       }
@@ -330,6 +357,42 @@ function buildExport(project, opts) {
   }
   args.push('-progress', 'pipe:1', '-nostats', opts.output || 'OUTPUT');
   return { args, filter, total };
+}
+
+/** Deslocamento da transição/animação na overlay: centro + fração da tela (expressão em t). */
+function offExpr(center, dExpr, size) {
+  if (!dExpr) return num(center, 2);
+  return `'${num(center, 2)}+${size}*(${dExpr})'`;
+}
+/** enable do geq: só nas janelas de transição/animação (fora delas o quadro passa direto). */
+function geqEnable(mo) {
+  const w = mo.windows.map(([a, b]) => `between(t,${num(a, 4)},${num(b, 4)})`).join('+');
+  return `enable='${w || 0}'`;
+}
+/** geq que aplica opacidade, cortina e cor (preto/branco) da transição; null se não precisa. */
+function motionGeq(clip, tplan, mo, isBg) {
+  if (!mo.alpha && !mo.wipe && !mo.color) return null;
+  const m = TR().motion(clip, tplan, 'T');
+  let r = 'r(X,Y)', g = 'g(X,Y)', b = 'b(X,Y)';
+  if (m.color) {
+    const hex = m.color.hex.replace('#', '');
+    const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const A = `(${m.color.expr})`;
+    r = `r(X,Y)*(1-${A})+${c[0]}*${A}`; g = `g(X,Y)*(1-${A})+${c[1]}*${A}`; b = `b(X,Y)*(1-${A})+${c[2]}*${A}`;
+  }
+  let a = 'alpha(X,Y)';
+  if (m.alpha) a += `*(${m.alpha})`;
+  if (m.wipe) a += `*lt(X,W*(${m.wipe}))`;
+  return `geq=r='${r}':g='${g}':b='${b}':a='${a}':${geqEnable(mo)}`;
+}
+/** Filtros depois do setpts: zoom (escala que muda com o tempo) e o geq de opacidade/cortina/cor. */
+function motionTail(clip, tplan, mo) {
+  const out = [];
+  // o geq vem antes do zoom: ele precisa de quadros do mesmo tamanho
+  const gq = motionGeq(clip, tplan, mo, false);
+  if (gq) out.push(gq);
+  if (mo.scale) out.push(`scale=w='max(2,trunc(iw*(${mo.scale})/2)*2)':h='max(2,trunc(ih*(${mo.scale})/2)*2)':eval=frame`);
+  return out;
 }
 
 function videoEncoderArgs(encoder, quality) {

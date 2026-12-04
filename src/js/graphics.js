@@ -67,14 +67,44 @@
   function textFont(tx, s) {
     return `${tx.italic ? 'italic ' : ''}${tx.bold ? '700' : '400'} ${Math.max(1, tx.size * s)}px "${tx.font}", "Segoe UI", "Segoe UI Emoji", sans-serif`;
   }
+  /** Maiúsculas / minúsculas / primeira letra / iniciais de cada palavra. */
+  MC.TEXT_CASES = [['', 'Como digitado'], ['upper', 'MAIÚSCULAS'], ['lower', 'minúsculas'], ['sentence', 'Primeira letra'], ['title', 'Iniciais Das Palavras']];
+  MC.applyCase = (str, mode) => {
+    str = String(str || '');
+    if (mode === 'upper') return str.toLocaleUpperCase('pt-BR');
+    if (mode === 'lower') return str.toLocaleLowerCase('pt-BR');
+    if (mode === 'sentence') {
+      // primeira letra de cada frase (início, depois de . ! ? e de quebra de linha)
+      return str.toLocaleLowerCase('pt-BR').replace(/(^|[.!?]\s+|\n\s*)(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('pt-BR'));
+    }
+    if (mode === 'title') return str.toLocaleLowerCase('pt-BR').replace(/(^|[\s\-/("'“])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('pt-BR'));
+    return str;
+  };
+  /** Medidas do fundo (tarja) em pixels da referência de 1080: espaço lateral, vertical e cantos. */
+  MC.textBgBox = (tx) => ({
+    padX: tx.bgPadX == null ? tx.size * 0.35 : tx.bgPadX,
+    padY: tx.bgPadY == null ? tx.size * 0.35 : tx.bgPadY,
+    radius: tx.bgRadius == null ? tx.size * 0.18 : tx.bgRadius,
+  });
+  // fontes embutidas carregam sob demanda: quando chegam, a prévia é redesenhada
+  const fontAsked = new Set();
+  function ensureFont(tx) {
+    if (!MC.EMBEDDED_FONTS.includes(tx.font)) return null;
+    const spec = `${tx.italic ? 'italic ' : ''}${tx.bold ? '700' : '400'} 40px "${tx.font}"`;
+    if (fontAsked.has(spec)) return null;
+    fontAsked.add(spec);
+    return document.fonts.load(spec).then(() => MC.redraw && MC.redraw()).catch(() => {});
+  }
   function measureText(c, item, Hd) {
     const tx = item.text, s = Hd / REF_H;
+    ensureFont(tx);
     c.font = textFont(tx, s);
-    const lines = String(tx.content || '').split('\n');
+    const lines = MC.applyCase(tx.content, tx.case).split('\n');
     const lineH = tx.size * s * 1.2;
     const widths = lines.map((l) => c.measureText(l || ' ').width);
-    const pad = tx.bg ? tx.size * s * 0.35 : 0;
-    return { lines, lineH, widths, w: Math.max(...widths, 1) + pad * 2, h: lines.length * lineH + pad * 2, pad, s };
+    const bb = MC.textBgBox(tx);
+    const padX = tx.bg ? bb.padX * s : 0, padY = tx.bg ? bb.padY * s : 0;
+    return { lines, lineH, widths, w: Math.max(...widths, 1) + padX * 2, h: lines.length * lineH + padY * 2, pad: padX, padY, radius: bb.radius * s, s };
   }
   function roundRect(c, x, y, w, h, r) {
     r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -119,6 +149,9 @@
   MC.preloadGraphicImages = async (clips) => {
     const waits = [];
     const visit = (it) => {
+      if (it.type === 'text' && it.text && MC.EMBEDDED_FONTS.includes(it.text.font)) {
+        waits.push(document.fonts.load(`${it.text.italic ? 'italic ' : ''}${it.text.bold ? '700' : '400'} 40px "${it.text.font}"`).catch(() => {}));
+      }
       if (it.type === 'image' && it.mediaId) { const img = imageForMedia(it.mediaId); if (img && !img.complete) waits.push(img.decode().catch(() => {})); }
       (it.layers || []).forEach(visit);
     };
@@ -164,7 +197,7 @@
       c.save();
       c.globalAlpha *= tx.bgOpacity == null ? 1 : tx.bgOpacity;
       c.fillStyle = tx.bgColor;
-      roundRect(c, left, top, m.w, m.h, tx.size * m.s * 0.18);
+      roundRect(c, left, top, m.w, m.h, m.radius);
       c.fill();
       c.restore();
     }
@@ -179,7 +212,7 @@
       if (budget <= 0) return;
       const line = full.slice(0, budget);
       budget -= full.length;
-      const y = top + m.pad + m.lineH * (i + 0.5);
+      const y = top + m.padY + m.lineH * (i + 0.5);
       const shadow = () => { c.shadowColor = 'rgba(0,0,0,0.55)'; c.shadowBlur = tx.size * m.s * 0.12; c.shadowOffsetY = tx.size * m.s * 0.04; };
       // na digitação a linha é desenhada a partir da posição da linha completa (não "anda")
       let x = ax;

@@ -1,6 +1,9 @@
 'use strict';
 // Ícones em linha (traço 2px), desenhados para o maincut
 window.MC_ICONS = {
+  transition: '<rect x="2.5" y="6" width="9" height="12" rx="1.5"/><path d="M14.5 6h5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5" stroke-dasharray="2.5 2"/><path d="m12 9 3 3-3 3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',

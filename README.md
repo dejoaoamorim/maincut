@@ -6,7 +6,9 @@
 
 ## O que já faz
 
-- **Timeline com várias trilhas** de vídeo, áudio e texto: arrastar, aparar pelas bordas, dividir (`S`), duplicar, repetir (loop), excluir, desfazer e refazer, ímã nas bordas, zoom e seleção por retângulo.
+- **Timeline com várias trilhas** de vídeo, áudio e texto: arrastar, aparar pelas bordas, dividir (`C`), duplicar, **copiar e colar** (`Ctrl+C` / `Ctrl+V`), repetir (loop), excluir, desfazer e refazer, ímã nas bordas, zoom e seleção por retângulo. As trilhas ficam centralizadas na altura da timeline.
+- **Transições** entre clipes: dissolver, para preto, para branco, zoom in, zoom out, zoom com desfoque, deslizar, empurrar e cortina, com duração ajustável.
+- **Medidor de áudio** (L e R, de 0 a -60 dB) ao lado da timeline, com largura ajustável.
 - **Vídeo:** ajustar ou preencher o quadro, posição, escala, girar (qualquer ângulo ou 90°), espelhar, opacidade, recortar (crop) e velocidade de 0,25x a 4x.
 - **Efeitos de imagem:** 8 filtros prontos com intensidade, exposição, brilho, contraste, pretos e brancos, saturação, temperatura e matiz, **equilíbrio de branco com conta-gotas**, **correção automática**, nitidez, desfoque e vinheta. Também salva predefinições ("looks") e copia e cola efeitos entre clipes.
 - **Fundo verde (chroma key)** com conta-gotas para escolher a cor.
@@ -15,7 +17,10 @@
 - **Voz com IA (offline):** **remover a voz** (deixa só a música) ou **isolar a voz** (tira a música e os sons de fundo), com o modelo Spleeter rodando no próprio computador.
 - **Grupos e modelos de GC:** junte textos, formas e imagens com `Ctrl+G`, edite as camadas, anime a entrada e a saída (surgir, deslizar, zoom, pular, revelar, digitação) e salve como modelo com **campos editáveis**. A biblioteca já vem com 6 GCs prontos (tarja de nome e cargo, chamada urgente, local e data, ao vivo, créditos, redes sociais) e importa e exporta pacotes `.gcpack` para os colegas.
 - **Formas, adesivos e GIFs animados** (com transparência).
-- **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo. Para posicionar, é só arrastar na prévia.
+- **Texto:** modelos prontos (título, legenda, tarja azul, chamada amarela…), fonte, tamanho, cor, negrito, itálico, contorno, sombra e fundo com cantos e espaçamento (largura e altura extra) ajustáveis, e maiúsculas, minúsculas, primeira letra ou iniciais das palavras. Fontes embutidas: Montserrat, Roboto, Open Sans, Lato, Poppins, Inter, Merriweather, Libre Baskerville e Playfair Display. Para posicionar, é só arrastar na prévia; o **ímã na tela** encaixa no centro, nas bordas e nos outros objetos (segure `Alt` para mover livre).
+- **Imagens animadas:** as mesmas animações de entrada e saída dos textos.
+- **Interface ajustável:** os painéis da esquerda e da direita mudam de largura arrastando a borda (dois cliques voltam ao padrão), e os atalhos do teclado podem ser trocados no menu **Atalhos**.
+- **Sobre e suporte:** versão do app e um campo para o usuário pedir ajuda por e-mail.
 - **Tela:** 16:9, 9:16, 1:1, 4:5, 4:3 ou o formato original do vídeo, além de cor de fundo e desfoque de fundo.
 - **Exportar** com predefinições de um clique (Reels/TikTok, YouTube, Instagram, WhatsApp) em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
 - **Várias timelines por projeto** (abas): crie versões diferentes do mesmo material, por exemplo uma longa e uma curta, ou uma 16:9 e outra 9:16. Clique duas vezes para renomear; o botão direito abre Duplicar e Excluir.
@@ -24,16 +29,20 @@
 
 ## Atalhos
 
+Todos podem ser trocados no menu **Atalhos**. Os padrões:
+
 | Tecla | Ação |
 | --- | --- |
 | `Espaço` | Reproduzir / pausar |
-| `S` | Dividir no cursor |
+| `C` | Dividir no cursor |
 | `Delete` | Excluir |
+| `Ctrl+C` / `Ctrl+V` | Copiar / colar clipes no cursor |
 | `Ctrl+D` | Duplicar |
 | `Ctrl+G` / `Ctrl+Shift+G` | Agrupar / desagrupar |
 | `Ctrl+Z` / `Ctrl+Y` | Desfazer / refazer |
 | `←` `→` | Quadro a quadro (`Shift` pula 1 s) |
-| `Ctrl+roda do mouse` | Zoom da timeline |
+| `+` / `-` | Zoom da timeline (também `Ctrl+roda do mouse`) |
+| `M` | Liga e desliga o ímã |
 | `Ctrl+S` / `Ctrl+O` | Salvar / abrir projeto |
 | `Ctrl+E` | Exportar |
 
@@ -47,7 +56,7 @@ Para rodar no próprio computador:
 npm install
 npm run models     # baixa o modelo de separação de voz (~38 MB)
 npm start          # abre o app
-npm test           # testa o motor de exportação
+npm test           # testa o motor de exportação e as transições
 npm run dist       # gera o instalador em dist/ (no Windows)
 ```
 
@@ -56,6 +65,7 @@ npm run dist       # gera o instalador em dist/ (no Windows)
 - **Electron**: a janela e a interface (HTML, CSS e JavaScript puro, sem framework).
 - **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
 - `engine/effects.js` guarda a matemática dos efeitos. A prévia usa essas contas num shader WebGL (`src/js/fxgl.js`) e a exportação, nos filtros do FFmpeg.
+- `engine/transitions.js` escreve as transições e as animações de imagem como expressões do FFmpeg. A exportação usa essas expressões nos filtros e a prévia calcula as mesmas expressões, então a transição sai igual ao que aparece na tela.
 - `engine/exportBuilder.js` transforma o projeto em um `filter_complex` do FFmpeg. As mesmas contas de posição e tamanho são usadas na prévia (`src/js/render.js`). Por isso o que aparece na tela é o que sai no arquivo.
 - Textos, formas e GCs (`src/js/graphics.js`) são desenhados pelo próprio app; os animados entram na exportação quadro a quadro, idênticos à prévia.
 - A separação de voz usa o modelo **Spleeter 2 stems** (Deezer, licença MIT) convertido para ONNX pelo projeto **sherpa-onnx** (Apache-2.0), rodando num processo à parte (`engine/separate-worker.js`).

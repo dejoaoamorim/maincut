@@ -138,39 +138,47 @@
     if (ACTIONS[a]) ACTIONS[a]();
   });
 
-  // ---------- atalhos ----------
+  // ---------- atalhos (configuráveis no menu Atalhos) ----------
+  const step = (sec) => { MC.pause(); MC.seek(S.time + sec); };
+  const fps = () => S.project.canvas.fps || 30;
+  Object.assign(ACTIONS, {
+    copy: MC.copySelected,
+    paste: MC.pasteClips,
+    selectAll: () => { S.selection = new Set(S.project.clips.map((c) => c.id)); MC.emit('selection'); },
+    deselect: () => { S.selection.clear(); MC.emit('selection'); },
+    back1s: () => step(-1),
+    fwd1s: () => step(1),
+    frameBack: () => step(-1 / fps()),
+    frameFwd: () => step(1 / fps()),
+    snap: () => document.getElementById('snapToggle').click(),
+    shortcuts: MC.openShortcuts,
+    about: MC.openAbout,
+  });
   document.addEventListener('keydown', (e) => {
     if (document.getElementById('modalRoot').innerHTML) { if (e.key === 'Escape') document.getElementById('modalRoot').innerHTML = ''; return; }
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    const k = e.key.toLowerCase();
-    const ctrl = e.ctrlKey || e.metaKey;
-    let handled = true;
-    if (ctrl && k === 'z' && !e.shiftKey) MC.undo();
-    else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) MC.redo();
-    else if (ctrl && k === 's') save(e.shiftKey);
-    else if (ctrl && k === 'o') openProject();
-    else if (ctrl && k === 'n') newProject();
-    else if (ctrl && k === 'e') MC.openExport();
-    else if (ctrl && k === 'd') MC.duplicateSelected();
-    else if (ctrl && k === 'g' && e.shiftKey) MC.ungroupSelected();
-    else if (ctrl && k === 'g') MC.groupSelected();
-    else if (ctrl && k === 'a') { S.selection = new Set(S.project.clips.map((c) => c.id)); MC.emit('selection'); }
-    else if (ctrl && (k === '=' || k === '+')) MC.zoomIn();
-    else if (ctrl && k === '-') MC.zoomOut();
-    else if (ctrl && k === '0') MC.zoomFit();
-    else if (ctrl) handled = false;
-    else if (k === ' ') MC.togglePlay();
-    else if (k === 's') MC.split();
-    else if (k === 'delete' || k === 'backspace') MC.deleteSelected();
-    else if (k === 'arrowleft') { MC.pause(); MC.seek(S.time - (e.shiftKey ? 1 : 1 / (S.project.canvas.fps || 30))); }
-    else if (k === 'arrowright') { MC.pause(); MC.seek(S.time + (e.shiftKey ? 1 : 1 / (S.project.canvas.fps || 30))); }
-    else if (k === 'home') ACTIONS.toStart();
-    else if (k === 'end') ACTIONS.toEnd();
-    else if (k === 'escape') { S.selection.clear(); MC.emit('selection'); }
-    else handled = false;
-    if (handled) e.preventDefault();
+    const id = MC.actionForEvent(e);
+    if (!id || !ACTIONS[id]) return;
+    e.preventDefault();
+    ACTIONS[id]();
   });
+  // títulos dos botões mostram o atalho atual
+  function updateTitles() {
+    const t = (sel, label, id) => { const b = document.querySelector(sel); if (b) b.title = `${label} (${MC.keyLabel(MC.keyFor(id))})`; };
+    t('[data-action="split"]', 'Dividir no cursor', 'split');
+    t('[data-action="duplicate"]', 'Duplicar', 'duplicate');
+    t('[data-action="delete"]', 'Excluir', 'delete');
+    t('[data-action="play"]', 'Reproduzir / pausar', 'play');
+    t('[data-action="zoomIn"]', 'Aumentar zoom', 'zoomIn');
+    t('[data-action="zoomOut"]', 'Diminuir zoom', 'zoomOut');
+    t('[data-action="undo"]', 'Desfazer', 'undo');
+    t('[data-action="redo"]', 'Refazer', 'redo');
+    t('[data-action="export"]', 'Exportar', 'export');
+    t('[data-action="group"]', 'Agrupar textos, formas e imagens', 'group');
+  }
+  MC.on('keys', updateTitles);
+  updateTitles();
 
   // ---------- tempo e estado dos botões ----------
   const playBtn = document.querySelector('[data-action="play"]');

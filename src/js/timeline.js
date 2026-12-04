@@ -61,6 +61,12 @@
     if (window.MCFX && MCFX.hasEffects(clip.adjust)) badges.push(clip.adjust.filter && MCEffects.FILTERS[clip.adjust.filter] ? MCEffects.FILTERS[clip.adjust.filter].name : 'efeitos');
     if (clip.areas && clip.areas.length) badges.push('áreas');
     if (clip.audio && clip.audio.muted && media && media.hasAudio) badges.push('sem som');
+    if (clip.transition && MCTrans.TRANSITIONS[clip.transition.type] && (clip.type === 'video' || clip.type === 'image')) {
+      const d = Math.min(clip.transition.dur || 0.8, clip.length);
+      inner += `<div class="tr-zone" style="width:${px(d / 2)}px"></div><div class="tr-mark" title="Transição: ${MCTrans.TRANSITIONS[clip.transition.type].name}">${MC_icon('transition', 12)}</div>`;
+      badges.push(MCTrans.TRANSITIONS[clip.transition.type].name.toLowerCase());
+    }
+    if (clip.anim && ((clip.anim.in && clip.anim.in.type !== 'none') || (clip.anim.out && clip.anim.out.type !== 'none')) && clip.type === 'image') badges.push('animação');
     if (clip.audio && clip.audio.fadeIn > 0) inner += `<div class="fade in" style="width:${px(clip.audio.fadeIn)}px"></div>`;
     if (clip.audio && clip.audio.fadeOut > 0) inner += `<div class="fade out" style="width:${px(clip.audio.fadeOut)}px"></div>`;
     return `<div class="clip ${clip.type}${sel}${muted}" data-id="${clip.id}" style="${style}">${inner}
@@ -92,7 +98,16 @@
     }
     headers.innerHTML = hh;
     lanes.innerHTML = lh;
+    centerTracks();
     updatePlayhead();
+  }
+
+  /** Trilhas no meio da altura da timeline (quando sobra espaço). */
+  function centerTracks() {
+    const total = S.project.tracks.reduce((h, t) => h + TRACK_H[t.kind], 0);
+    const free = scroll.clientHeight - ruler.offsetHeight - total;
+    const pad = Math.max(0, Math.floor(free / 2)) + 'px';
+    if (lanes.style.paddingTop !== pad) { lanes.style.paddingTop = pad; headers.style.paddingTop = pad; }
   }
 
   function updatePlayhead() {
@@ -412,6 +427,9 @@
         right.length = c.length - d;
         if (c.type === 'video' || c.type === 'audio') right.inPoint = (c.inPoint || 0) + d * (c.speed || 1);
         c.length = d;
+        delete right.transition; // a transição fica só no começo do clipe original
+        if (right.anim && right.anim.in) right.anim.in = { type: 'none', dur: right.anim.in.dur || 0.5 };
+        if (c.anim && c.anim.out) c.anim.out = { type: 'none', dur: c.anim.out.dur || 0.5 };
         if (c.audio) { c.audio.fadeOut = 0; right.audio.fadeIn = 0; }
         p.clips.push(right);
         newSel.add(right.id);
@@ -435,6 +453,7 @@
       for (const c of sel) {
         const copy = MC.clone(c);
         copy.id = MC.uid();
+        delete copy.transition;
         const at = c.start + c.length;
         if (!MC.overlaps(c.trackId, at, at + c.length)) copy.start = at;
         else {
@@ -459,6 +478,7 @@
       for (const o of p.clips) if (o.trackId === c.trackId && o.id !== c.id && o.start >= at - 1e-4) o.start += c.length;
       const copy = MC.clone(c);
       copy.id = MC.uid();
+      delete copy.transition;
       copy.start = at;
       p.clips.push(copy);
       S.selection = new Set([copy.id]);

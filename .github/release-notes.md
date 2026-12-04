@@ -1,5 +1,17 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.4.0**
+- Transições: dissolver, para preto, para branco, zoom in, zoom out, zoom com desfoque, deslizar, empurrar e cortina (painel Transições)
+- Medidor de áudio L e R ao lado da timeline
+- Atalhos configuráveis (menu Atalhos); dividir agora é a tecla C, e + e - mudam o zoom
+- Copiar e colar clipes na timeline (Ctrl+C e Ctrl+V)
+- Ímã na tela: textos, formas e imagens encaixam no centro, nas bordas e nos outros objetos
+- 9 fontes novas (Montserrat, Roboto, Open Sans, Lato, Poppins, Inter, Merriweather, Libre Baskerville, Playfair Display)
+- Tarja do texto com cantos, largura e altura ajustáveis, e opção de maiúsculas, minúsculas ou iniciais
+- Animação de entrada e saída nas imagens
+- Painéis laterais com largura ajustável, trilhas centralizadas na timeline e botões liga/desliga menores
+- Menu Sobre, com a versão e um campo de suporte por e-mail
+
 **O que tem no maincut**
 - Timeline com várias trilhas de vídeo, áudio e texto: arrastar, aparar, dividir, duplicar, repetir, ímã, zoom, desfazer e refazer
 - Quadro: ajustar ou preencher, posição, escala, girar, espelhar, opacidade, recortar e velocidade de 0,25x a 4x

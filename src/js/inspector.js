@@ -50,6 +50,9 @@
     textSize: { get: (c) => c.text.size, set: (c, v) => (c.text.size = Math.max(6, v)), fmt: (v) => Math.round(v), min: 12, max: 300, step: 1 },
     strokeWidth: { get: (c) => c.text.strokeWidth, set: (c, v) => (c.text.strokeWidth = v), fmt: (v) => Math.round(v), min: 0, max: 20, step: 1 },
     bgOpacity: { get: (c) => (c.text.bgOpacity == null ? 1 : c.text.bgOpacity) * 100, set: (c, v) => (c.text.bgOpacity = v / 100), fmt: pct, min: 0, max: 100, step: 1 },
+    bgRadius: { get: (c) => MC.textBgBox(c.text).radius, set: (c, v) => (c.text.bgRadius = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 120, step: 1 },
+    bgPadX: { get: (c) => MC.textBgBox(c.text).padX, set: (c, v) => (c.text.bgPadX = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 300, step: 1 },
+    bgPadY: { get: (c) => MC.textBgBox(c.text).padY, set: (c, v) => (c.text.bgPadY = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 200, step: 1 },
   };
 
   function slider(id, label, clip) {
@@ -289,6 +292,7 @@
             <button data-act="bold" class="${t.bold ? 'active' : ''}" style="font-weight:700;width:32px">B</button>
             <button data-act="italic" class="${t.italic ? 'active' : ''}" style="font-style:italic;width:32px">I</button>
           </div></div>
+        <div class="row"><label>Letras</label><select data-text="case">${MC.TEXT_CASES.map(([k, l]) => `<option value="${k}" ${(t.case || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="row"><label title="De onde o texto cresce quando muda: bom para tarjas de nome">Fixar pela</label><div class="btn-group">
           ${[['left', 'Esquerda'], ['', 'Centro'], ['right', 'Direita']].map(([k, l]) => `<button data-act="anchor:${k}" class="${(t.anchor || '') === k ? 'active' : ''}">${l}</button>`).join('')}
         </div></div>
@@ -302,7 +306,9 @@
       <div class="section"><h4>Fundo (tarja)</h4>
         ${sw('bg', 'Mostrar fundo', t.bg)}
         <div class="row"><label>Cor do fundo</label><input type="color" data-text="bgColor" value="${t.bgColor}"></div>
-        ${slider('bgOpacity', 'Opacidade', c)}</div>`;
+        ${slider('bgOpacity', 'Opacidade', c)}
+        ${t.bg ? `${slider('bgRadius', 'Cantos', c)}${slider('bgPadX', 'Largura extra', c)}${slider('bgPadY', 'Altura extra', c)}
+        <p class="hint">Largura e altura extra são o espaço entre o texto e a borda da tarja (como o padding).</p>` : ''}</div>`;
   }
 
   function multiSection(sel) {
@@ -317,16 +323,10 @@
     return `<div class="empty-inspector"><h3>Nenhum clipe selecionado</h3>
       <p class="hint">Clique em um clipe na timeline ou na prévia para ver as opções dele.</p>
       <div class="kbd-list">
-        <kbd>Espaço</kbd><span>Reproduzir / pausar</span>
-        <kbd>S</kbd><span>Dividir no cursor</span>
-        <kbd>Delete</kbd><span>Excluir clipe</span>
-        <kbd>Ctrl+D</kbd><span>Duplicar</span>
-        <kbd>Ctrl+Z / Ctrl+Y</kbd><span>Desfazer / refazer</span>
-        <kbd>← →</kbd><span>Quadro a quadro</span>
-        <kbd>Shift+← →</kbd><span>Pular 1 segundo</span>
-        <kbd>Ctrl+roda</kbd><span>Zoom da timeline</span>
-        <kbd>Ctrl+E</kbd><span>Exportar</span>
-      </div></div>`;
+        ${[['play', 'Reproduzir / pausar'], ['split', 'Dividir no cursor'], ['delete', 'Excluir clipe'], ['copy', 'Copiar clipes'], ['paste', 'Colar no cursor'], ['duplicate', 'Duplicar'], ['undo', 'Desfazer'], ['redo', 'Refazer'], ['frameFwd', 'Quadro a quadro'], ['zoomIn', 'Aumentar zoom'], ['zoomOut', 'Diminuir zoom'], ['export', 'Exportar']]
+          .map(([id, l]) => `<kbd>${MC.escape(MC.keyLabel(MC.keyFor(id)))}</kbd><span>${l}</span>`).join('')}
+      </div>
+      <p class="hint" style="margin-top:12px">Para mudar os atalhos, use o menu <b>Atalhos</b> lá em cima.</p></div></div>`;
   }
 
   function tabsFor(c, media) {
@@ -335,6 +335,7 @@
     if (c.type === 'group') return (c.layers || []).some((l) => l.field) ? [['campos', 'Campos'], ['camadas', 'Camadas'], ['animacao', 'Animação'], ['quadro', 'Posição']] : [['camadas', 'Camadas'], ['animacao', 'Animação'], ['quadro', 'Posição']];
     if (c.type === 'audio') return [['audio', 'Áudio'], ['velocidade', 'Velocidade']];
     const t = [['quadro', 'Quadro'], ['ajustes', 'Efeitos'], ['areas', 'Áreas']];
+    if (c.type === 'image') t.push(['animacao', 'Animação']);
     if (c.type === 'video') t.push(['velocidade', 'Velocidade']);
     if (c.type === 'video' && media && media.hasAudio) t.push(['audio', 'Áudio']);
     return t;
@@ -456,6 +457,7 @@
     const tk = e.target.dataset.text;
     if (tk) {
       if (tk === 'font') MC.edit(() => { c.text.font = e.target.value; });
+      else if (tk === 'case') MC.edit(() => { c.text.case = e.target.value; });
       else MC.endEdit();
       return;
     }
@@ -660,6 +662,7 @@
     });
   }
 
+  MC.on('keys', () => { if (!MC.selectedClips().length) render(); });
   MC.on('selection', render);
   MC.on('project', render);
   MC.on('cleanaudio', () => { if (tab === 'audio') render(); });

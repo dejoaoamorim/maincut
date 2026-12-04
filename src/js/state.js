@@ -14,7 +14,8 @@ MC.PRESETS = {
   '4:3': { w: 1440, h: 1080, label: 'Clássico' },
 };
 
-MC.FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Bahnschrift', 'Calibri', 'Cambria', 'Georgia', 'Impact', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Courier New', 'Comic Sans MS', 'Segoe Script', 'Consolas'];
+MC.EMBEDDED_FONTS = ['Montserrat', 'Roboto', 'Open Sans', 'Lato', 'Poppins', 'Inter', 'Merriweather', 'Libre Baskerville', 'Playfair Display'];
+MC.FONTS = [...MC.EMBEDDED_FONTS, 'Segoe UI', 'Arial', 'Arial Black', 'Bahnschrift', 'Calibri', 'Cambria', 'Georgia', 'Impact', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Courier New', 'Comic Sans MS', 'Segoe Script', 'Consolas'];
 
 MC.newProject = () => {
   const tl = MC.uid();

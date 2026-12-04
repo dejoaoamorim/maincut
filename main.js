@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const ff = require('./engine/ffmpeg');
@@ -63,7 +63,33 @@ app.on('window-all-closed', () => app.quit());
 // ---------- IPC ----------
 ipcMain.handle('app:pending-file', () => { const f = pendingOpenFile; pendingOpenFile = null; return f; });
 ipcMain.handle('app:close-now', () => { if (win) { win.__allowClose = true; win.close(); } });
-ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:version', () => require('./package.json').version);
+
+// ---------- suporte: o pedido chega no e-mail do João (serviço FormSubmit) ----------
+const SUPPORT_EMAIL = 'dejoaoamorim@gmail.com';
+ipcMain.handle('support:request', async (_e, email, version) => {
+  const clean = String(email || '').trim().slice(0, 200);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) return { ok: false };
+  try {
+    const res = await net.fetch('https://formsubmit.co/ajax/' + SUPPORT_EMAIL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        _subject: 'maincut: um usuário precisa de ajuda',
+        _template: 'basic',
+        _captcha: 'false',
+        _replyto: clean,
+        mensagem: `João, um usuário precisa de ajuda, o endereço de e-mail dele é ${clean}`,
+        email: clean,
+        versao: 'maincut ' + (version || app.getVersion()) + ' · ' + process.platform,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok && String(data.success) !== 'false', message: data.message || '' };
+  } catch (err) {
+    return { ok: false, message: err.message };
+  }
+});
 
 ipcMain.handle('dialog:open-media', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Importar mídia', properties: ['openFile', 'multiSelections'], filters: MEDIA_FILTERS });
