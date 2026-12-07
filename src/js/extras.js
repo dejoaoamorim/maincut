@@ -14,6 +14,9 @@
   // =====================================================================
   MC.KEY_ACTIONS = [
     { id: 'play', label: 'Reproduzir / pausar', group: 'Reprodução', def: 'Space' },
+    { id: 'shuttleBack', label: 'Retroceder / diminuir velocidade', group: 'Reprodução', def: 'J' },
+    { id: 'pause', label: 'Pausar', group: 'Reprodução', def: 'K' },
+    { id: 'shuttleFwd', label: 'Acelerar / aumentar velocidade', group: 'Reprodução', def: 'L' },
     { id: 'frameBack', label: 'Quadro anterior', group: 'Reprodução', def: 'ArrowLeft' },
     { id: 'frameFwd', label: 'Próximo quadro', group: 'Reprodução', def: 'ArrowRight' },
     { id: 'back1s', label: 'Voltar 1 segundo', group: 'Reprodução', def: 'Shift+ArrowLeft' },

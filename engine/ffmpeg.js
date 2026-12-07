@@ -71,13 +71,62 @@ function hashName(file, suffix) {
   return crypto.createHash('md5').update(file + st + suffix).digest('hex').slice(0, 16);
 }
 
-/** Faixa de miniaturas (uma imagem com vários quadros lado a lado) para a timeline. */
-async function thumbStrip(file, duration, count = 10) {
-  const out = path.join(WORK_DIR, hashName(file, 'strip' + count) + '.jpg');
-  if (fs.existsSync(out)) return out;
-  const fpsExpr = duration > 0 ? `fps=${(count / duration).toFixed(6)},` : '';
-  await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-vf', `${fpsExpr}scale=-2:72,tile=${count}x1`, '-frames:v', '1', '-q:v', '5', out], { timeout: 120000 });
-  return out;
+/**
+ * Grade de miniaturas para a timeline: quadros tirados a intervalos iguais, no formato certo
+ * do vídeo (sem esticar), em `cols` colunas. A timeline repete quadros lado a lado.
+ */
+function stripCount(duration) {
+  // um quadro a cada ~2 s, entre 12 e 240 quadros
+  return Math.max(12, Math.min(240, Math.ceil((duration || 0) / 2)));
+}
+async function thumbStrip(file, duration, count = stripCount(duration)) {
+  const cols = Math.min(count, 12);
+  const rows = Math.ceil(count / cols);
+  const out = path.join(WORK_DIR, hashName(file, `grid${count}x${cols}`) + '.jpg');
+  if (!fs.existsSync(out)) {
+    const fpsExpr = duration > 0 ? `fps=${(count / duration).toFixed(6)},` : '';
+    await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-an', '-sn', '-vf', `${fpsExpr}scale=-2:90,tile=${cols}x${rows}`, '-frames:v', '1', '-q:v', '5', out], { timeout: 300000 });
+  }
+  return { path: out, count, cols, rows };
+}
+
+/**
+ * Picos do áudio para desenhar as barras: um valor 0..1 (amostra mais alta, sem ganho) para
+ * cada 1/rate segundo. Fica em cache em disco (Float32).
+ */
+const PEAK_RATE = 50;
+async function peaks(file) {
+  const out = path.join(WORK_DIR, hashName(file, 'peaks' + PEAK_RATE) + '.f32');
+  if (fs.existsSync(out)) {
+    const b = fs.readFileSync(out);
+    return { rate: PEAK_RATE, data: new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength - (b.byteLength % 4))) };
+  }
+  const SR = 22050;
+  const per = SR / PEAK_RATE; // amostras por pico
+  const vals = [];
+  await new Promise((resolve, reject) => {
+    const child = spawn(FFMPEG, ['-hide_banner', '-v', 'error', '-i', file, '-vn', '-sn', '-ac', '1', '-ar', String(SR), '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1'], { windowsHide: true });
+    let n = 0, max = 0, carry = null;
+    child.stdout.on('data', (chunk) => {
+      let buf = chunk;
+      if (carry) { buf = Buffer.concat([carry, chunk]); carry = null; }
+      const len = buf.length - (buf.length % 2);
+      if (len < buf.length) carry = buf.subarray(len);
+      for (let i = 0; i < len; i += 2) {
+        const v = Math.abs(buf.readInt16LE(i));
+        if (v > max) max = v;
+        if (++n >= per) { vals.push(max / 32767); n = 0; max = 0; }
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (n > 0) vals.push(max / 32767);
+      if (code === 0 || vals.length) resolve(); else reject(new Error('ffmpeg ' + code));
+    });
+  });
+  const data = Float32Array.from(vals);
+  try { fs.writeFileSync(out, Buffer.from(data.buffer)); } catch (_) { /* sem cache */ }
+  return { rate: PEAK_RATE, data };
 }
 
 /** Imagem da forma de onda de um áudio. */
@@ -239,4 +288,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, peaks, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };

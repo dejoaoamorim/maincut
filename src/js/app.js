@@ -125,6 +125,9 @@
     redo: MC.redo,
     export: () => MC.openExport(),
     play: MC.togglePlay,
+    pause: () => MC.pause(),
+    shuttleBack: () => MC.shuttle(-1),
+    shuttleFwd: () => MC.shuttle(1),
     toStart: () => { MC.pause(); MC.seek(0); },
     toEnd: () => { MC.pause(); MC.seek(MC.duration()); },
     frameBack: () => { MC.pause(); MC.seek(S.time - 1 / (S.project.canvas.fps || 30)); },
@@ -182,6 +185,8 @@
     t('[data-action="duplicate"]', 'Duplicar', 'duplicate');
     t('[data-action="delete"]', 'Excluir', 'delete');
     t('[data-action="play"]', 'Reproduzir / pausar', 'play');
+    t('[data-action="shuttleBack"]', 'Retroceder / mais devagar', 'shuttleBack');
+    t('[data-action="shuttleFwd"]', 'Acelerar', 'shuttleFwd');
     t('[data-action="zoomIn"]', 'Aumentar zoom', 'zoomIn');
     t('[data-action="zoomOut"]', 'Diminuir zoom', 'zoomOut');
     t('[data-action="undo"]', 'Desfazer', 'undo');
@@ -196,6 +201,13 @@
   const playBtn = document.querySelector('[data-action="play"]');
   function updatePlayBtn() {
     playBtn.innerHTML = MC_icon(S.playing ? 'pause' : 'play', 18);
+    // velocidade atual, só quando não é a normal
+    const badge = document.getElementById('rateBadge');
+    const r = S.rate || 1;
+    const show = S.playing && r !== 1;
+    badge.textContent = show ? `${r < 0 ? '◀ ' : ''}${String(Math.abs(r)).replace('.', ',')}x` : '';
+    badge.classList.toggle('on', show);
+    badge.classList.toggle('rev', show && r < 0);
   }
   function updateTimes() {
     const fps = S.project.canvas.fps || 30;

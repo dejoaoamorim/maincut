@@ -440,7 +440,7 @@
     return `<div class="empty-inspector"><h3>Nenhum clipe selecionado</h3>
       <p class="hint">Clique em um clipe na timeline ou na prévia para ver as opções dele.</p>
       <div class="kbd-list">
-        ${[['play', 'Reproduzir / pausar'], ['split', 'Dividir no cursor'], ['delete', 'Excluir clipe'], ['copy', 'Copiar clipes'], ['paste', 'Colar no cursor'], ['duplicate', 'Duplicar'], ['undo', 'Desfazer'], ['redo', 'Refazer'], ['frameFwd', 'Quadro a quadro'], ['zoomIn', 'Aumentar zoom'], ['zoomOut', 'Diminuir zoom'], ['export', 'Exportar']]
+        ${[['play', 'Reproduzir / pausar'], ['shuttleBack', 'Retroceder / mais devagar'], ['shuttleFwd', 'Acelerar'], ['split', 'Dividir no cursor'], ['delete', 'Excluir clipe'], ['copy', 'Copiar clipes'], ['paste', 'Colar no cursor'], ['duplicate', 'Duplicar'], ['undo', 'Desfazer'], ['redo', 'Refazer'], ['frameFwd', 'Quadro a quadro'], ['zoomIn', 'Aumentar zoom'], ['zoomOut', 'Diminuir zoom'], ['export', 'Exportar']]
           .map(([id, l]) => `<kbd>${MC.escape(MC.keyLabel(MC.keyFor(id)))}</kbd><span>${l}</span>`).join('')}
       </div>
       <p class="hint" style="margin-top:12px">Para mudar os atalhos, use o menu <b>Atalhos</b> lá em cima.</p></div></div>`;

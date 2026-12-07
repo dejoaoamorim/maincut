@@ -42,6 +42,7 @@ MC.state = {
   selection: new Set(),
   time: 0,
   playing: false,
+  rate: 1, // velocidade da reprodução (J/L): negativa toca para trás
   zoom: 80, // px por segundo
   snap: true,
   visuals: {}, // mediaId -> { strip, wave } (cache, não vai para o arquivo)
