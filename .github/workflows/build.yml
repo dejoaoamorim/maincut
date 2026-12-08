@@ -27,6 +27,30 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      # O app lê a própria versão do package.json (menu Sobre e busca de atualização).
+      # Ao publicar, a versão do package.json passa a ser a da tag, para o .exe nunca
+      # se apresentar com um número diferente do da página de versões.
+      - name: Acertar a versão do app com a da publicação
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
+        shell: bash
+        env:
+          VERSAO_INPUT: ${{ inputs.versao }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "${VERSAO_INPUT:-}" ]; then v="$VERSAO_INPUT"; else v="$REF_NAME"; fi
+          v="${v#v}"; v="${v#V}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Versão inválida: '$v'. Use o formato 0.7.2"; exit 1
+          fi
+          atual=$(node -p "require('./package.json').version")
+          if [ "$atual" != "$v" ]; then
+            echo "::warning::package.json estava em $atual; o instalador sai como $v"
+            npm version "$v" --no-git-tag-version --allow-same-version
+          fi
+          grep -q "Novidades da $v\*\*" .github/release-notes.md || echo "::warning::.github/release-notes.md não tem 'Novidades da $v'"
+          echo "VERSAO=$v" >> "$GITHUB_ENV"
+
       - name: Baixar modelo de IA (separação de voz)
         shell: bash
         run: npm run models
@@ -38,6 +62,13 @@ jobs:
         run: npx electron-builder --win nsis --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Conferir a versão do instalador
+        if: env.VERSAO != ''
+        shell: bash
+        run: |
+          ls dist/*.exe
+          test -f "dist/maincut-Setup-$VERSAO.exe" || { echo "::error::Instalador não saiu como maincut-Setup-$VERSAO.exe"; exit 1; }
 
       - name: Guardar instalador nos artefatos
         uses: actions/upload-artifact@v4

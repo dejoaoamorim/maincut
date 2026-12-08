@@ -89,6 +89,10 @@ app.on('browser-window-created', (_e, win) => {
       await js(`MC.openAbout()`);
       await wait(400);
       await shot('05-sobre.png');
+      // o Sobre mostra a versão do package.json (a mesma que a busca de atualização compara)
+      const pkgVersion = require('../package.json').version;
+      const aboutText = await js(`document.getElementById('modalRoot').innerText`);
+      if (!aboutText.includes('Versão ' + pkgVersion)) errors.push(`Sobre não mostra "Versão ${pkgVersion}": ${aboutText.slice(0, 120)}`);
       await js(`MC.openShortcuts()`);
       await wait(200);
       await js(`document.querySelector('[data-key="selectAll"]').click()`);

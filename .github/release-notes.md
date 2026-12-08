@@ -1,5 +1,14 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.7.2**
+- O menu Sobre e a busca de atualização mostram a versão certa (na 0.7.1 o app ainda se apresentava como 0.7.0 e oferecia a própria 0.7.1 de novo)
+
+**Novidades da 0.7.1**
+- Proxies: vídeo 4K, HEVC/10 bits ou câmera lenta ganha uma cópia leve só para a prévia; a exportação usa o original
+- Keyframes de posição, escala, opacidade e volume
+- Salvamento automático a cada 30 s e recuperação do projeto depois de um travamento
+- Timeline: miniaturas sem esticar, barras do áudio por nível, zoom até caber tudo e J/K/L para retroceder, pausar e acelerar
+
 **Novidades da 0.7.0**
 - Desfoque que segue o objeto: a área de desfoque acompanha um rosto ou uma placa pelo clipe inteiro (aba Áreas → Seguir o objeto)
 - GCs se encaixam no formato: uma tarja feita em 16:9 se ajusta sozinha em 9:16 e 1:1, na mesma região da tela
