@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('mc', {
   openMediaDialog: () => invoke('dialog:open-media'),
   probe: (file) => invoke('media:probe', file),
   visuals: (file, type, duration) => invoke('media:visuals', file, type, duration),
+  proxy: (file) => invoke('media:proxy', file),
+  proxyCancel: (file) => invoke('media:proxy-cancel', file),
+  proxyClear: () => invoke('media:proxy-clear'),
   mediaExists: (files) => invoke('media:exists', files),
   relink: (name) => invoke('dialog:relink', name),
   saveProject: (json, filePath, saveAs) => invoke('project:save', json, filePath, saveAs),
@@ -71,7 +74,7 @@ contextBridge.exposeInMainWorld('mc', {
   subsSaveSrt: (text, name) => invoke('subs:save-srt', text, name),
   subsOpenSrt: () => invoke('subs:open-srt'),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress'];
+    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress', 'proxy:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);

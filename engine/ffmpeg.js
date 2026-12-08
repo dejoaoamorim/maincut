@@ -56,11 +56,21 @@ async function probe(file) {
     if (n && d) fps = n / d;
   }
   const duration = Number(info.format && info.format.duration) || Number(v && v.duration) || Number(a && a.duration) || 0;
+  // dados para decidir se a prévia precisa de proxy (engine/proxy.js)
+  let bitDepth = 8;
+  if (v) {
+    const raw = Number(v.bits_per_raw_sample);
+    const m = /p0?(1[0-6])(?:le|be)?$/.exec(v.pix_fmt || ''); // yuv420p10le, p010le, gbrp12le
+    if (raw > 8) bitDepth = raw; else if (m) bitDepth = Number(m[1]);
+  }
   return {
     type,
     duration: type === 'image' ? 0 : duration,
     width, height, fps,
     hasAudio: !!a,
+    codec: v ? v.codec_name || '' : '',
+    bitDepth,
+    bitRate: Number(v && v.bit_rate) || Number(info.format && info.format.bit_rate) || 0,
   };
 }
 
@@ -288,4 +298,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, probe, thumbStrip, waveform, peaks, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };
+module.exports = { FFMPEG, FFPROBE, WORK_DIR, hashName, probe, thumbStrip, waveform, peaks, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };

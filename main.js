@@ -184,6 +184,19 @@ ipcMain.handle('media:visuals', async (_e, file, type, duration) => {
   return out;
 });
 
+// ---------- proxies: cópia leve do vídeo para a prévia (a exportação usa o original) ----------
+const proxy = require('./engine/proxy');
+ipcMain.handle('media:proxy', async (_e, file) => {
+  try {
+    return await proxy.request(file, (p) => { if (win) win.webContents.send('proxy:progress', { file, p }); });
+  } catch (err) {
+    return { error: err.message, cancelled: !!err.cancelled };
+  }
+});
+ipcMain.handle('media:proxy-cancel', (_e, file) => proxy.cancel(file));
+ipcMain.handle('media:proxy-clear', () => proxy.clearCache());
+app.on('will-quit', () => proxy.cancel());
+
 ipcMain.handle('project:save', async (_e, json, filePath, saveAs) => {
   let target = filePath;
   if (!target || saveAs) {

@@ -47,6 +47,7 @@ MC.state = {
   snap: true,
   visuals: {}, // mediaId -> { strip, wave } (cache, não vai para o arquivo)
   missing: new Set(),
+  useProxies: (() => { try { return localStorage.getItem('mc.useProxies') !== '0'; } catch (_) { return true; } })(),
   previewQuality: (() => { try { return Number(localStorage.getItem('mc.previewQuality')) || 1; } catch (_) { return 1; } })(),
 };
 

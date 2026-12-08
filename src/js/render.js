@@ -72,13 +72,15 @@
   // ---------- elementos de mídia ----------
   function elementFor(clip, media) {
     let el = els.get(clip.id);
-    if (el && el.dataset.src !== media.path) { el.pause(); el.removeAttribute('src'); el.load(); els.delete(clip.id); el = null; }
+    // vídeo pesado toca o proxy (cópia leve) quando ele fica pronto; a exportação usa o original
+    const file = media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
+    if (el && el.dataset.src !== file) { el.pause(); el.removeAttribute('src'); el.load(); els.delete(clip.id); el = null; }
     if (!el) {
       el = document.createElement(media.type === 'audio' ? 'audio' : 'video');
       el.preload = 'auto';
       el.playsInline = true;
-      el.src = MC.fileUrl(media.path);
-      el.dataset.src = media.path;
+      el.src = MC.fileUrl(file);
+      el.dataset.src = file;
       el.addEventListener('seeked', () => { needsDraw = true; });
       el.addEventListener('loadeddata', () => { needsDraw = true; });
       els.set(clip.id, el);
@@ -694,6 +696,7 @@
 
   MC.on('change', () => { needsDraw = true; cleanup(); });
   MC.on('project', () => { layout(); cleanup(); });
+  MC.on('proxy', () => { needsDraw = true; });
 
   // ---------- mover e redimensionar na prévia ----------
   function toCanvas(e) {
