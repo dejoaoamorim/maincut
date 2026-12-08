@@ -21,6 +21,7 @@
     S.selection.clear();
     S.time = 0;
     S.visuals = {};
+    MC.resetProxies();
     S.missing = new Set();
     MC.resetHistory();
     MC.setDirty(false);
@@ -330,6 +331,15 @@
   const qSel = document.getElementById('previewQuality');
   qSel.value = String(S.previewQuality);
   qSel.addEventListener('change', () => { MC.setPreviewQuality(Number(qSel.value)); qSel.blur(); });
+  const pxBox = document.getElementById('useProxies');
+  pxBox.checked = S.useProxies;
+  pxBox.addEventListener('change', () => {
+    S.useProxies = pxBox.checked;
+    try { localStorage.setItem('mc.useProxies', S.useProxies ? '1' : '0'); } catch (_) {}
+    pxBox.blur();
+    MC.emit('proxy');
+    MC.emit('project');
+  });
 
   // ---------- início ----------
   showName();

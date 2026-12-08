@@ -32,7 +32,8 @@
 - **Exportar** com predefinições de um clique (Reels/TikTok, YouTube, Instagram, WhatsApp) em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
 - **Várias timelines por projeto** (abas): crie versões diferentes do mesmo material, por exemplo uma longa e uma curta, ou uma 16:9 e outra 9:16. Clique duas vezes para renomear; o botão direito abre Duplicar e Excluir.
 - **Prévia leve:** qualidade Total, Metade ou Um quarto, e relógio com o tempo do cursor e a duração total.
-- **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta. **Salvamento automático:** a cada 30 segundos, enquanto há alterações não salvas, o maincut guarda uma cópia de segurança; se o app fechar de forma inesperada, ele oferece recuperar o trabalho ao abrir de novo.
+- **Proxies automáticos:** vídeo 4K, HEVC ou 10 bits de celular, câmera lenta (acima de 60 fps) e Full HD com taxa muito alta ganham, em segundo plano, uma cópia leve (H.264 720p) que a prévia toca no lugar do original. O painel Mídia mostra o progresso, a caixa **Proxy** ao lado da qualidade liga e desliga, e a exportação sempre usa o arquivo original. As cópias ficam em cache e são feitas uma de cada vez.
+- **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta.
 
 ## Atalhos
 
@@ -72,6 +73,7 @@ npm run dist       # gera o instalador em dist/ (no Windows)
 - **Electron**: a janela e a interface (HTML, CSS e JavaScript puro, sem framework).
 - **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
 - `engine/effects.js` guarda a matemática dos efeitos. A prévia usa essas contas num shader WebGL (`src/js/fxgl.js`) e a exportação, nos filtros do FFmpeg.
+- `engine/proxy.js` decide quais vídeos ganham proxy, gera as cópias leves numa fila e guarda em cache. Só a prévia usa as cópias (`MC.previewPath`).
 - `engine/transitions.js` escreve as transições e as animações de imagem como expressões do FFmpeg. A exportação usa essas expressões nos filtros e a prévia calcula as mesmas expressões, então a transição sai igual ao que aparece na tela.
 - `engine/exportBuilder.js` transforma o projeto em um `filter_complex` do FFmpeg. As mesmas contas de posição e tamanho são usadas na prévia (`src/js/render.js`). Por isso o que aparece na tela é o que sai no arquivo.
 - Textos, formas e GCs (`src/js/graphics.js`) são desenhados pelo próprio app; os animados entram na exportação quadro a quadro, idênticos à prévia.
