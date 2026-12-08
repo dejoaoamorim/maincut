@@ -24,6 +24,7 @@
     S.missing = new Set();
     MC.resetHistory();
     MC.setDirty(false);
+    MC.autosave.reset();
     MC.emit('project');
     MC.emit('change');
     MC.emit('time');
@@ -89,6 +90,7 @@
     if (!out) return false;
     S.path = out;
     MC.setDirty(false);
+    MC.autosave.reset();
     MC.toast('Projeto salvo.');
     return true;
   }
@@ -101,8 +103,76 @@
     if (!out) return null;
     S.path = out;
     MC.setDirty(false);
+    MC.autosave.reset();
     return out;
   };
+
+  // ---------- salvamento automático e recuperação ----------
+  // Enquanto há alterações não salvas, grava uma cópia de segurança fora do
+  // .maincut do usuário. Ela some ao salvar, descartar ou fechar normalmente;
+  // se ainda existir ao abrir o app, o maincut caiu e oferecemos recuperar.
+  MC.autosave = (() => {
+    const INTERVAL = 30 * 1000; // suposição: 30 s equilibra segurança e custo de gravar
+    let last = null; // conteúdo da última cópia gravada
+    let lastAt = 0;
+    let queue = Promise.resolve(); // grava/apaga sempre em ordem
+    const run = (fn) => (queue = queue.then(fn).catch(() => {}));
+    const dot = () => document.getElementById('dirtyDot');
+
+    function showTime() {
+      const el = dot();
+      if (!el) return;
+      el.title = S.dirty && lastAt
+        ? 'Alterações não salvas (cópia de segurança às ' + new Date(lastAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ')'
+        : 'Alterações não salvas';
+    }
+
+    function now(force) {
+      if (!S.dirty && !force) return queue;
+      const data = JSON.stringify(S.project);
+      if (data === last) return queue;
+      last = data;
+      return run(async () => {
+        if (await window.mc.autosaveWrite({ data, path: S.path, name: S.project.name })) { lastAt = Date.now(); showTime(); }
+      });
+    }
+
+    function reset() {
+      last = null;
+      lastAt = 0;
+      showTime();
+      return run(() => window.mc.autosaveClear());
+    }
+
+    setInterval(() => now(false), INTERVAL);
+    MC.on('dirty', showTime);
+    return { now, reset, interval: INTERVAL };
+  })();
+
+  async function offerRecovery() {
+    const rec = await window.mc.autosavePending();
+    if (!rec) return false;
+    const when = rec.savedAt ? new Date(rec.savedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const where = rec.path ? rec.path : 'projeto ainda não salvo';
+    const r = await window.mc.confirm({
+      message: 'O maincut foi fechado de forma inesperada. Recuperar o trabalho que não foi salvo?',
+      detail: `"${rec.name || 'Projeto sem título'}" (${where})` + (when ? `\nCópia de segurança de ${when}.` : '')
+        + '\n\nSe descartar, a cópia fica guardada na pasta de salvamento automático do maincut.',
+      buttons: ['Recuperar', 'Descartar'],
+    });
+    if (r !== 0) { await window.mc.autosaveDiscard(); return false; }
+    try {
+      const data = JSON.parse(rec.data);
+      loadProject(data, rec.path);
+      MC.setDirty(true); // o usuário ainda precisa salvar
+      await MC.autosave.now(true); // mantém a cópia até ele salvar
+      MC.toast('Projeto recuperado. Salve (Ctrl+S) para manter as alterações.', 6000);
+      return true;
+    } catch (_) {
+      MC.toast('Não foi possível recuperar o projeto.');
+      return false;
+    }
+  }
 
   // ---------- nome do projeto ----------
   const nameInput = document.getElementById('projectName');
@@ -250,7 +320,9 @@
 
   // ---------- fechar a janela ----------
   window.mc.on('app:before-close', async () => {
-    if (await confirmDiscard()) window.mc.closeNow();
+    if (!(await confirmDiscard())) return;
+    await MC.autosave.reset(); // fechou normalmente: não há o que recuperar
+    window.mc.closeNow();
   });
   window.mc.on('project:open-path', (p) => openProject(p));
 
@@ -265,5 +337,8 @@
   updateTimes();
   updateButtons();
   MC.emit('dirty');
-  window.mc.pendingFile().then((f) => { if (f) openProject(f); });
+  offerRecovery().then(async () => {
+    const f = await window.mc.pendingFile();
+    if (f) openProject(f); // se recuperou, confirmDiscard pergunta antes de trocar
+  });
 })();
