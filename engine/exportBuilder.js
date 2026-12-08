@@ -17,6 +17,7 @@ const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interfac
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 const TR = () => (typeof module !== 'undefined' && module.exports ? require('./transitions') : window.MCTrans);
 const AREAS = () => (typeof module !== 'undefined' && module.exports ? require('./areas') : window.MCAreas);
+const KF = () => (typeof module !== 'undefined' && module.exports ? require('./keyframes') : window.MCKeys);
 const LUT = () => (typeof module !== 'undefined' && module.exports ? require('./lut') : window.MCLut);
 
 function even(n) {
@@ -187,7 +188,9 @@ function buildExport(project, opts) {
         }
 
         const m = mediaById[clip.mediaId];
-        const g = clipGeometry(clip, m, W, H);
+        // com keyframes, a geometria usa a maior escala do clipe (o movimento só reduz depois)
+        const kb = KF().base(clip);
+        const g = clipGeometry(kb, m, W, H);
         const speed = clip.speed || 1;
         const crop = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
         const tr = clip.transform || {};
@@ -269,7 +272,7 @@ function buildExport(project, opts) {
             `[bg${k}]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=luma_radius=${Math.round(H / 30)}:luma_power=2,` +
               `setpts=PTS-STARTPTS+${start}/TB${bgGeq ? ',format=rgba,' + bgGeq : ''}[bgv${k}]`
           );
-          filters.push(`[${last}][bgv${k}]overlay=x=${offExpr(0, mo.dx, W)}:y=${offExpr(0, mo.dy, H)}:eof_action=pass:repeatlast=0:${enable}[ob${k}]`);
+          filters.push(`[${last}][bgv${k}]overlay=x=${offExpr(0, mo.tdx, W)}:y=${offExpr(0, mo.tdy, H)}:eof_action=pass:repeatlast=0:${enable}[ob${k}]`);
           last = `ob${k}`;
         } else {
           filters.push(`${cur}${chain.length ? chain.join(',') : 'null'}[${src}]`);
@@ -281,7 +284,7 @@ function buildExport(project, opts) {
         post.push(`scale=${even(g.w)}:${even(g.h)}`);
         if (fx.grain) post.push(...fx.grain);
         post.push('format=rgba');
-        const opacity = clip.opacity == null ? 1 : clip.opacity;
+        const opacity = kb.opacity == null ? 1 : kb.opacity;
         if (opacity < 1) post.push(`colorchannelmixer=aa=${num(opacity, 3)}`);
         if (Math.abs(g.rad) > 1e-4) post.push(`rotate=a=${num(g.rad, 5)}:ow=rotw(${num(g.rad, 5)}):oh=roth(${num(g.rad, 5)}):c=none`);
         post.push(`setpts=PTS-STARTPTS+${start}/TB`);
@@ -318,7 +321,7 @@ function buildExport(project, opts) {
     const m = mediaById[clip.mediaId];
     if (!m || !m.hasAudio) continue;
     const au = clip.audio || {};
-    if (au.muted || au.volume === 0) continue;
+    if (au.muted || (au.volume === 0 && !KF().list(clip, 'volume'))) continue;
     // voz removida ou isolada: o som vem do áudio separado pela IA (mesma duração do original)
     const stem = (au.voice === 'remove' || au.voice === 'isolate') && opts.stems && opts.stems[clip.mediaId];
     let idx;
@@ -333,16 +336,24 @@ function buildExport(project, opts) {
     chain.push(`atrim=0:${num(clip.length * (clip.speed || 1), 4)}`);
     const level = noiseLevel(au);
     chain.push(...FX().audioFilters(au, level ? noiseFilters(level) : []));
-    chain.push(...atempoChain(clip.speed || 1));
+    const kv = KF().list(clip, 'volume');
+    // volume com keyframes: antes da mudança de velocidade, t é o tempo no trecho do arquivo
+    // (começa em 0); dividido pela velocidade vira o tempo do clipe na timeline
+    const sp = clip.speed || 1;
+    if (kv) chain.push(`volume='${KF().expr(kv, Math.abs(sp - 1) > 1e-6 ? `(t/${num(sp, 5)})` : 't', 0)}':eval=frame`);
+    chain.push(...atempoChain(sp));
     chain.push(`atrim=0:${num(clip.length, 4)}`);
-    if (au.volume != null && au.volume !== 1) chain.push(`volume=${num(au.volume, 3)}`);
+    if (kv) { /* já aplicado */ }
+    else if (au.volume != null && au.volume !== 1) chain.push(`volume=${num(au.volume, 3)}`);
     if (au.fadeIn > 0) chain.push(`afade=t=in:st=0:d=${num(Math.min(au.fadeIn, clip.length), 3)}`);
     if (au.fadeOut > 0) {
       const d = Math.min(au.fadeOut, clip.length);
       chain.push(`afade=t=out:st=${num(clip.length - d, 3)}:d=${num(d, 3)}`);
     }
     const delay = Math.round(clip.start * 1000);
-    if (delay > 0) chain.push(`adelay=delays=${delay}:all=1`);
+    // tempos contados pelas amostras: depois do atempo, o atrim final descartava o silêncio
+    // do adelay e o clipe com velocidade mudada tocava adiantado
+    if (delay > 0) chain.push(`adelay=delays=${delay}:all=1`, 'asetpts=N/SR/TB');
     filters.push(`[${idx}:a]${chain.join(',')}[a${a}]`);
     audioLabels.push(`a${a}`);
     a++;

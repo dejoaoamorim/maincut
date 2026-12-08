@@ -86,6 +86,13 @@
     if (clip.anim && ((clip.anim.in && clip.anim.in.type !== 'none') || (clip.anim.out && clip.anim.out.type !== 'none')) && clip.type === 'image') badges.push('animação');
     if (clip.audio && clip.audio.fadeIn > 0) inner += `<div class="fade in" style="width:${px(clip.audio.fadeIn)}px"></div>`;
     if (clip.audio && clip.audio.fadeOut > 0) inner += `<div class="fade out" style="width:${px(clip.audio.fadeOut)}px"></div>`;
+    // keyframes: losangos no pé do clipe (clique leva o cursor até eles)
+    for (const kt of MCKeys.times(clip)) {
+      if (kt < -1e-4 || kt > clip.length + 1e-4) continue;
+      const here = Math.abs(S.time - clip.start - kt) < MCKeys.EPS;
+      inner += `<div class="kf-mark${here ? ' here' : ''}" data-kft="${kt}" style="left:${px(kt).toFixed(1)}px" title="Keyframe em ${MC.fmtTime(kt)} — clique para ir até ele"></div>`;
+    }
+    if (MCKeys.has(clip)) badges.push('keyframes');
     return `<div class="clip ${clip.type}${sel}${muted}${waveBelow ? ' has-wave' : ''}" data-id="${clip.id}" style="${style}">${inner}
       <div class="label">${label}${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>
       <div class="handle l" data-edge="l"></div><div class="handle r" data-edge="r"></div></div>`;
@@ -229,6 +236,11 @@
 
   function updatePlayhead() {
     playhead.style.left = px(S.time) + 'px';
+    // destaca o keyframe que está sob o cursor
+    for (const m of lanes.querySelectorAll('.kf-mark')) {
+      const c = MC.clipById(m.parentElement.dataset.id);
+      if (c) m.classList.toggle('here', Math.abs(S.time - c.start - Number(m.dataset.kft)) < MCKeys.EPS);
+    }
     if (S.playing) {
       const x = px(S.time);
       const right = scroll.scrollLeft + scroll.clientWidth - 60;
@@ -350,6 +362,15 @@
     const id = clipEl.dataset.id;
     const clip = MC.clipById(id);
     if (!clip) return;
+    const kfm = e.target.closest('.kf-mark');
+    if (kfm) {
+      // clique num keyframe: seleciona o clipe e leva o cursor até ele
+      e.stopPropagation();
+      MC.pause();
+      if (!S.selection.has(id) || S.selection.size !== 1) { S.selection = new Set([id]); MC.emit('selection'); }
+      MC.seek(clip.start + Number(kfm.dataset.kft));
+      return;
+    }
     const additive = e.ctrlKey || e.shiftKey;
     if (additive) {
       if (S.selection.has(id)) S.selection.delete(id); else S.selection.add(id);
@@ -426,7 +447,7 @@
 
   function startTrim(e, clip, edge) {
     const startX = e.clientX;
-    const o = { start: clip.start, length: clip.length, inPoint: clip.inPoint || 0 };
+    const o = { start: clip.start, length: clip.length, inPoint: clip.inPoint || 0, kf: clip.keyframes ? MC.clone(clip.keyframes) : null };
     const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
     const hasLimit = media && media.type !== 'image' && media.duration;
     const ignore = new Set([clip.id]);
@@ -447,6 +468,8 @@
         clip.start = ns;
         clip.length = o.length - d;
         if (media && media.type !== 'image') clip.inPoint = Math.max(0, o.inPoint + d * sp);
+        // os keyframes ficam no mesmo ponto da timeline (e do vídeo)
+        if (o.kf) { clip.keyframes = MC.clone(o.kf); MCKeys.shift(clip, -d); }
         showSnap(ns);
       } else {
         let ne = snapTime(o.start + o.length + dt, ignore);
@@ -567,6 +590,7 @@
         if (c.type === 'video' || c.type === 'audio') right.inPoint = (c.inPoint || 0) + d * (c.speed || 1);
         c.length = d;
         delete right.transition; // a transição fica só no começo do clipe original
+        MCKeys.split(c, right, d); // cada parte segue a mesma curva
         if (right.anim && right.anim.in) right.anim.in = { type: 'none', dur: right.anim.in.dur || 0.5 };
         if (c.anim && c.anim.out) c.anim.out = { type: 'none', dur: c.anim.out.dur || 0.5 };
         if (c.audio) { c.audio.fadeOut = 0; right.audio.fadeIn = 0; }
@@ -636,6 +660,7 @@
         const a = MC.makeClip('audio', MC.mediaById(c.mediaId), track.id, c.start, {
           inPoint: c.inPoint, length: c.length, speed: c.speed, audio: MC.clone(c.audio),
         });
+        if (MCKeys.has(c, 'volume')) a.keyframes = { volume: MC.clone(c.keyframes.volume) };
         p.clips.push(a);
         c.audio.muted = true;
         newSel.add(a.id);

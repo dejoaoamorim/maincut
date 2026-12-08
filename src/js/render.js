@@ -105,7 +105,7 @@
 
   function fadeGain(clip, local) {
     const a = clip.audio || {};
-    let g = a.volume == null ? 1 : a.volume;
+    let g = MCKeys.valueAt(clip, 'volume', local, a.volume == null ? 1 : a.volume);
     if (a.fadeIn > 0 && local < a.fadeIn) g *= local / a.fadeIn;
     if (a.fadeOut > 0 && local > clip.length - a.fadeOut) g *= Math.max(0, (clip.length - local) / a.fadeOut);
     return MC.clamp(g, 0, 1);
@@ -286,8 +286,10 @@
   }
   MC.areaNow = areaNow;
 
-  function drawVisual(clip, media, bgBlur, mo) {
-    const src = sourceOf(clip, media);
+  function drawVisual(clip0, media, bgBlur, mo) {
+    const src = sourceOf(clip0, media);
+    // com keyframes: geometria na escala de referência; o movimento (mo) leva aos valores do instante
+    const clip = MCKeys.base(clip0);
     if (!src) return;
     const crop = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
     const sx = crop.l * src.w, sy = crop.t * src.h;
@@ -299,7 +301,7 @@
       ctx.save();
       if (mo) {
         ctx.globalAlpha *= mo.alpha;
-        ctx.translate(mo.dx * W, mo.dy * H);
+        ctx.translate(mo.tdx * W, mo.tdy * H); // o fundo segue a transição, não os keyframes
         if (mo.wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, W * mo.wipe, H); ctx.clip(); }
       }
       ctx.save();
@@ -310,7 +312,9 @@
       ctx.restore();
     }
     const g = E.clipGeometry(clip, { width: src.w, height: src.h }, W, H);
-    geoms.set(clip.id, { g, src, sx, sy, sw, sh });
+    // áreas e conta-gotas usam a posição do instante (com os keyframes)
+    const ge = clip0 === clip ? g : E.clipGeometry(MCKeys.effective(clip0, MC.state.time - clip0.start), { width: src.w, height: src.h }, W, H);
+    geoms.set(clip.id, { g: ge, src, sx, sy, sw, sh });
 
     // efeitos de cor pelo WebGL (mesmas contas da exportação); sem WebGL, cai no filtro do CSS
     let img = src.el, ix = sx, iy = sy, iw = sw, ih = sh;
@@ -576,6 +580,7 @@
           const m = MCTrans.motion(clip, tplan);
           const mo = MCTrans.hasMotion(m) ? MCTrans.motionAt(m, t) : null;
           box = drawVisual(clip, media, p.canvas.bgBlur && lowestVideo && track.id === lowestVideo.id, mo);
+          if (box && MCKeys.hasVisual(clip)) box = boxOf(clip); // a moldura acompanha os keyframes
           if (t < clip.start || t >= clip.start + clip.length) box = null; // fora do clipe: não seleciona
         }
         if (box && MC.state.selection.size === 1 && MC.state.selection.has(clip.id)) {
@@ -699,8 +704,9 @@
     const dx = pt.x - box.cx, dy = pt.y - box.cy, c = Math.cos(-box.rad || 0), s = Math.sin(-box.rad || 0);
     return { x: dx * c - dy * s, y: dx * s + dy * c };
   }
-  /** Caixa de um clipe na tela (sem animação). */
+  /** Caixa de um clipe na tela (sem animação, mas com os keyframes do instante). */
   function boxOf(clip) {
+    clip = MCKeys.effective(clip, MC.state.time - clip.start);
     if (MC.isGraphic(clip.type)) return MC.graphicClipBox(ctx, clip, W, H);
     const media = MC.mediaById(clip.mediaId);
     if (!media) return null;
@@ -837,7 +843,8 @@
     if (!MC.state.selection.has(clip.id) || MC.state.selection.size !== 1) { MC.state.selection = new Set([clip.id]); MC.emit('selection'); }
     MC.pause();
     canvas.setPointerCapture(e.pointerId);
-    const start = { pt, x: clip.transform.x, y: clip.transform.y, scale: clip.transform.scale || 1 };
+    // com keyframes, parte do valor do instante e grava um keyframe nele
+    const start = { pt, x: MC.propValue(clip, 'x'), y: MC.propValue(clip, 'y'), scale: MC.propValue(clip, 'scale') };
     const box0 = selBox || null;
     const dist0 = box0 ? Math.hypot(pt.x - box0.cx, pt.y - box0.cy) : 1;
     const mb = boxOf(clip);
@@ -855,10 +862,10 @@
             nx += sn.dx / W; ny += sn.dy / H;
             MC.state.guides = sn.guides;
           } else MC.state.guides = null;
-          clip.transform.x = nx; clip.transform.y = ny;
+          MC.setProp(clip, 'x', nx); MC.setProp(clip, 'y', ny);
         } else if (box0) {
           const d = Math.hypot(q.x - box0.cx, q.y - box0.cy);
-          clip.transform.scale = MC.clamp(start.scale * (d / Math.max(1, dist0)), 0.05, 10);
+          MC.setProp(clip, 'scale', MC.clamp(start.scale * (d / Math.max(1, dist0)), 0.05, 10));
         }
       });
     };

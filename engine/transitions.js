@@ -20,6 +20,7 @@ const TRANSITIONS = {
   wipe: { name: 'Cortina', overlap: true },
 };
 const VISUAL = new Set(['video', 'image']);
+const KF = () => (typeof module !== 'undefined' && module.exports ? require('./keyframes') : window.MCKeys);
 
 // ---------- interpretador de expressões (subconjunto do FFmpeg) ----------
 const FN = {
@@ -188,12 +189,23 @@ function motion(clip, pl, tv = 't') {
     }
   };
   if (e) { side(e.in, 'in'); side(e.out, 'out'); }
+  // deslocamento só das transições/animações (o fundo desfocado segue estes, não os keyframes)
+  const tdx = parts.dx.length ? parts.dx.join('+') : null, tdy = parts.dy.length ? parts.dy.join('+') : null;
+  // keyframes de posição, escala e opacidade (valem o clipe inteiro, inclusive a extensão da transição)
+  const kf = KF().motionParts(clip, tv);
+  if (kf.dx) parts.dx.push(kf.dx);
+  if (kf.dy) parts.dy.push(kf.dy);
+  if (kf.scale) parts.scale.push(kf.scale);
+  if (kf.alpha) {
+    parts.alpha.push(kf.alpha);
+    parts.windows.push([clip.start - (e ? e.pre : 0), clip.start + clip.length + (e ? e.post : 0)]);
+  }
   const mul = (a) => (a.length ? a.join('*') : null);
   const sum = (a) => (a.length ? a.join('+') : null);
   return {
     alpha: mul(parts.alpha), dx: sum(parts.dx), dy: sum(parts.dy), scale: mul(parts.scale),
     wipe: parts.wipe.length ? (parts.wipe.length === 1 ? parts.wipe[0] : `min(${parts.wipe.join(',')})`) : null,
-    color, blur: sum(blur), windows: parts.windows,
+    color, blur: sum(blur), windows: parts.windows, tdx, tdy,
     pre: e ? e.pre : 0, post: e ? e.post : 0,
   };
 }
@@ -202,7 +214,7 @@ function motion(clip, pl, tv = 't') {
 function motionAt(m, t) {
   const v = (x, d) => (x ? evalExpr(x, t) : d);
   return {
-    alpha: MathClamp(v(m.alpha, 1)), dx: v(m.dx, 0), dy: v(m.dy, 0), scale: Math.max(0.01, v(m.scale, 1)),
+    alpha: MathClamp(v(m.alpha, 1)), dx: v(m.dx, 0), dy: v(m.dy, 0), tdx: v(m.tdx, 0), tdy: v(m.tdy, 0), scale: Math.max(0.01, v(m.scale, 1)),
     wipe: MathClamp(v(m.wipe, 1)), color: m.color ? { hex: m.color.hex, amt: MathClamp(evalExpr(m.color.expr, t)) } : null,
     blur: MathClamp(v(m.blur, 0)),
   };
