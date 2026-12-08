@@ -85,6 +85,15 @@ function runOne(name, args) {
     const timer = setTimeout(() => { console.log(`  ${name}: passou de ${TIMEOUT_MS / 1000} s, encerrando`); child.kill('SIGKILL'); }, TIMEOUT_MS);
     child.on('exit', (code) => {
       clearTimeout(timer);
+      // no CI só o stdout aparece no log: numa falha, mostra também o fim do stderr (sem o ruído do som)
+      if (code !== 0) {
+        log.end(() => {
+          const tail = fs.readFileSync(path.join(out, 'log.txt'), 'utf8').split('\n').filter((l) => l.trim() && !/ALSA lib|alsa_util/.test(l)).slice(-25);
+          console.log(`  --- fim do log de ${name} ---\n  ` + tail.join('\n  '));
+          resolve({ name, ok: false, secs: ((Date.now() - t0) / 1000).toFixed(1), code });
+        });
+        return;
+      }
       resolve({ name, ok: code === 0, secs: ((Date.now() - t0) / 1000).toFixed(1), code });
     });
   });

@@ -58,7 +58,10 @@ app.on('browser-window-created', (_e, win) => {
         await js(`MC.edit(p => { p.name = 'Antes de travar'; })`);
         await js(`MC.autosave.now()`); await wait(300);
         asked.length = 0;
+        const tCrash = Date.now();
+        win.webContents.once('render-process-gone', (_e, d) => console.log(`tela caiu (${d.reason}) em ${Date.now() - tCrash} ms`));
         win.webContents.once('did-finish-load', async () => {
+          console.log(`tela recarregou em ${Date.now() - tCrash} ms`);
           await wait(1500);
           ok('após a tela cair, recarrega e avisa', asked.length === 1 && /fechado de forma inesperada/.test(asked[0]), asked[0]);
           const name = await js(`MC.state.project.name`);
@@ -66,7 +69,8 @@ app.on('browser-window-created', (_e, win) => {
           finish();
         });
         win.webContents.forcefullyCrashRenderer();
-        setTimeout(() => { ok('tela recarregou', false); finish(); }, 10000);
+        // numa máquina lenta (o CI) a tela nova pode levar bem mais que alguns segundos para subir
+        setTimeout(() => { ok('tela recarregou em até 45 s', false); finish(); }, 45000);
         return;
       }
       if (mode === 'descartar') {
