@@ -12,7 +12,8 @@
     "test": "node test/export.test.js && node test/transitions.test.js && node test/keyframes.test.js && node test/subtitles.test.js && node test/autosave.test.js && node test/proxy.test.js",
     "dist": "electron-builder --win nsis --x64",
     "dist:dir": "electron-builder --win dir --x64",
-    "models": "node scripts/get-models.js"
+    "models": "node scripts/get-models.js",
+    "test:ui": "node test/ui-run-all.js"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
