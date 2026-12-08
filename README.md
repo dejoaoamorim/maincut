@@ -32,7 +32,7 @@
 - **Exportar** com predefinições de um clique (Reels/TikTok, YouTube, Instagram, WhatsApp) em MP4, MOV, WebM, MP3 ou WAV, de 480p a 4K, usando a placa de vídeo (NVIDIA, Intel ou AMD) quando disponível.
 - **Várias timelines por projeto** (abas): crie versões diferentes do mesmo material, por exemplo uma longa e uma curta, ou uma 16:9 e outra 9:16. Clique duas vezes para renomear; o botão direito abre Duplicar e Excluir.
 - **Prévia leve:** qualidade Total, Metade ou Um quarto, e relógio com o tempo do cursor e a duração total.
-- **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta.
+- **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta. **Salvamento automático:** a cada 30 segundos, enquanto há alterações não salvas, o maincut guarda uma cópia de segurança; se o app fechar de forma inesperada, ele oferece recuperar o trabalho ao abrir de novo.
 
 ## Atalhos
 
