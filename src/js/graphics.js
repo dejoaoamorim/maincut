@@ -59,6 +59,7 @@
     const an = item.anim || {};
     const on = (a) => a && a.type && a.type !== 'none';
     if (on(an.in) || on(an.out)) return true;
+    if (MCKeys.hasVisual(item)) return true;
     if (item.type === 'group') return (item.layers || []).some((l) => MC.hasAnimation(l) || l.start > 0.001 || l.start + l.length < item.length - 0.001);
     return false;
   };
@@ -388,6 +389,7 @@
 
   /** Desenha qualquer clipe gráfico no tempo local; devolve a caixa na tela. */
   MC.drawGraphic = (c, clip, Wd, Hd, local) => {
+    clip = MCKeys.effective(clip, local); // keyframes de posição, escala e opacidade
     if (clip.type === 'group') return drawGroup(c, clip, Wd, Hd, local);
     return drawItem(c, clip, Wd, Hd, local);
   };
@@ -436,6 +438,8 @@
       return 'on';
     };
     const parts = [busy(clip, t)];
+    // com keyframes, o quadro depende dos valores do instante
+    if (MCKeys.hasVisual(clip)) { const e = MCKeys.effective(clip, t); parts.push([e.transform.x, e.transform.y, e.transform.scale, e.opacity].map((v) => Number(v).toFixed(4)).join('/')); }
     if (clip.type === 'group') for (const l of clip.layers || []) parts.push(busy(l, t - (l.start || 0)));
     return parts.includes(null) ? null : parts.join(',');
   }

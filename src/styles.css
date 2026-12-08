@@ -450,3 +450,14 @@ textarea.text-input.small { min-height: 34px; }
 #rateBadge { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%); min-width: 38px; margin-left: 8px; padding: 2px 7px; border-radius: 5px; background: var(--brand); color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
 #rateBadge.on { display: inline-block; }
 #rateBadge.rev { background: #b4572a; }
+
+/* keyframes */
+.clip .kf-mark { position: absolute; bottom: 3px; width: 9px; height: 9px; margin-left: -4.5px; transform: rotate(45deg); background: #f2c14e; border: 1px solid rgba(0, 0, 0, 0.7); z-index: 5; cursor: pointer; }
+.clip .kf-mark.here { background: #fff; box-shadow: 0 0 0 2px #f2c14e; }
+.kf-btn { flex: none; width: 22px; height: 22px; padding: 0; margin-right: 6px; border: none; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.kf-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.kf-btn .dia { width: 9px; height: 9px; transform: rotate(45deg); border: 1.5px solid currentColor; }
+.kf-btn.anim { color: #f2c14e; }
+.kf-btn.on .dia { background: #f2c14e; border-color: #f2c14e; }
+.kf-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.kf-bar button { flex: none; }

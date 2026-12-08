@@ -163,6 +163,36 @@ MC.addTrack = (project, kind) => {
   return track;
 };
 
+// ---------- keyframes ----------
+const KF_STATIC = {
+  x: (c) => c.transform.x, y: (c) => c.transform.y, scale: (c) => (c.transform.scale == null ? 1 : c.transform.scale),
+  opacity: (c) => (c.opacity == null ? 1 : c.opacity), volume: (c) => (c.audio && c.audio.volume != null ? c.audio.volume : 1),
+};
+/** Tempo do cursor dentro do clipe (preso às bordas dele). */
+MC.clipLocalTime = (clip) => MC.clamp(MC.state.time - clip.start, 0, Math.max(0, clip.length - 1e-3));
+/** O cursor está sobre o clipe? (keyframes só são criados aí) */
+MC.cursorInClip = (clip) => MC.state.time >= clip.start - 1e-4 && MC.state.time <= clip.start + clip.length + 1e-4;
+/** Valor de uma propriedade no instante do cursor (com keyframes) ou o valor fixo. */
+MC.propValue = (clip, prop) => MCKeys.valueAt(clip, prop, MC.state.time - clip.start, KF_STATIC[prop](clip));
+/**
+ * Muda uma propriedade: se ela tem keyframes, grava (ou atualiza) o keyframe no cursor;
+ * senão muda o valor fixo, como sempre.
+ */
+MC.setProp = (clip, prop, v) => {
+  // posição é uma coisa só: mexer em x (ou y) grava o keyframe dos dois
+  const pair = prop === 'x' ? 'y' : prop === 'y' ? 'x' : null;
+  if (MCKeys.has(clip, prop) || (pair && MCKeys.has(clip, pair))) {
+    const t = MC.clipLocalTime(clip);
+    if (pair && MCKeys.indexAt(clip, pair, t) < 0) MCKeys.set(clip, pair, t, MC.propValue(clip, pair));
+    MCKeys.set(clip, prop, t, v);
+    return;
+  }
+  if (prop === 'x' || prop === 'y' || prop === 'scale') clip.transform[prop] = v;
+  else if (prop === 'opacity') clip.opacity = v;
+  else if (prop === 'volume') clip.audio.volume = v;
+};
+MC.KF_STATIC = KF_STATIC;
+
 // ---------- criação de clipes ----------
 MC.defaultText = () => ({
   content: 'Seu texto aqui', font: 'Segoe UI', size: 72, color: '#ffffff', bold: true, italic: false,

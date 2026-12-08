@@ -10,11 +10,12 @@
 
   /** Controles numéricos: get/set em unidades da interface. */
   const CTL = {
-    x: { get: (c) => c.transform.x * 100, set: (c, v) => (c.transform.x = v / 100), fmt: pct, min: -50, max: 150, step: 0.5 },
-    y: { get: (c) => c.transform.y * 100, set: (c, v) => (c.transform.y = v / 100), fmt: pct, min: -50, max: 150, step: 0.5 },
-    scale: { get: (c) => (c.transform.scale || 1) * 100, set: (c, v) => (c.transform.scale = Math.max(0.01, v / 100)), fmt: pct, min: 5, max: 400, step: 1 },
+    // posição, escala, opacidade e volume: com keyframes, mostram/gravam o valor no cursor
+    x: { get: (c) => MC.propValue(c, 'x') * 100, set: (c, v) => MC.setProp(c, 'x', v / 100), fmt: pct, min: -50, max: 150, step: 0.5 },
+    y: { get: (c) => MC.propValue(c, 'y') * 100, set: (c, v) => MC.setProp(c, 'y', v / 100), fmt: pct, min: -50, max: 150, step: 0.5 },
+    scale: { get: (c) => MC.propValue(c, 'scale') * 100, set: (c, v) => MC.setProp(c, 'scale', Math.max(0.01, v / 100)), fmt: pct, min: 5, max: 400, step: 1 },
     rotation: { get: (c) => c.transform.rotation || 0, set: (c, v) => (c.transform.rotation = v), fmt: (v) => Math.round(v) + '°', min: -180, max: 180, step: 1 },
-    opacity: { get: (c) => (c.opacity == null ? 1 : c.opacity) * 100, set: (c, v) => (c.opacity = v / 100), fmt: pct, min: 0, max: 100, step: 1 },
+    opacity: { get: (c) => MC.propValue(c, 'opacity') * 100, set: (c, v) => MC.setProp(c, 'opacity', v / 100), fmt: pct, min: 0, max: 100, step: 1 },
     cropL: { get: (c) => c.crop.l * 100, set: (c, v) => (c.crop.l = Math.min(v / 100, 0.95 - c.crop.r)), fmt: pct, min: 0, max: 45, step: 0.5 },
     cropR: { get: (c) => c.crop.r * 100, set: (c, v) => (c.crop.r = Math.min(v / 100, 0.95 - c.crop.l)), fmt: pct, min: 0, max: 45, step: 0.5 },
     cropT: { get: (c) => c.crop.t * 100, set: (c, v) => (c.crop.t = Math.min(v / 100, 0.95 - c.crop.b)), fmt: pct, min: 0, max: 45, step: 0.5 },
@@ -23,7 +24,7 @@
     contrast: { get: (c) => c.adjust.contrast, set: (c, v) => (c.adjust.contrast = v), fmt: sign, min: -100, max: 100, step: 1 },
     saturation: { get: (c) => c.adjust.saturation, set: (c, v) => (c.adjust.saturation = v), fmt: sign, min: -100, max: 100, step: 1 },
     blur: { get: (c) => c.adjust.blur, set: (c, v) => (c.adjust.blur = v), fmt: (v) => Math.round(v), min: 0, max: 40, step: 1 },
-    volume: { get: (c) => c.audio.volume * 100, set: (c, v) => (c.audio.volume = v / 100), fmt: pct, min: 0, max: 200, step: 1 },
+    volume: { get: (c) => MC.propValue(c, 'volume') * 100, set: (c, v) => MC.setProp(c, 'volume', v / 100), fmt: pct, min: 0, max: 200, step: 1 },
     fadeIn: { get: (c) => c.audio.fadeIn, set: (c, v) => (c.audio.fadeIn = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
     fadeOut: { get: (c) => c.audio.fadeOut, set: (c, v) => (c.audio.fadeOut = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
     exposure: { get: (c) => c.adjust.exposure || 0, set: (c, v) => (c.adjust.exposure = v), fmt: sign, min: -100, max: 100, step: 1 },
@@ -57,9 +58,45 @@
     bgPadY: { get: (c) => MC.textBgBox(c.text).padY, set: (c, v) => (c.text.bgPadY = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 200, step: 1 },
   };
 
+  // ---------- keyframes ----------
+  const KF_GROUPS = { pos: ['x', 'y'], scale: ['scale'], opacity: ['opacity'], volume: ['volume'] };
+  const KF_OF = { x: 'pos', y: 'pos', scale: 'scale', opacity: 'opacity', volume: 'volume' };
+  const KF_NAMES = { pos: 'posição', scale: 'escala', opacity: 'opacidade', volume: 'volume' };
+  /** Botão de losango ao lado do controle: cria/apaga o keyframe no cursor. */
+  function kfButton(c, grp) {
+    if (inLayerMode()) return ''; // camadas de um grupo não têm keyframes (o grupo inteiro tem)
+    const props = KF_GROUPS[grp];
+    const anim = props.some((p) => MCKeys.has(c, p));
+    const local = MC.state.time - c.start;
+    const on = anim && props.every((p) => MCKeys.indexAt(c, p, local) >= 0);
+    const title = on ? `Apagar o keyframe de ${KF_NAMES[grp]} neste ponto` : `Criar keyframe de ${KF_NAMES[grp]} no cursor`;
+    return `<button class="kf-btn${anim ? ' anim' : ''}${on ? ' on' : ''}" data-act="kf:${grp}" title="${title}"><span class="dia"></span></button>`;
+  }
+  /** Barra com navegação entre keyframes, curva e remoção (aparece quando o clipe tem keyframes). */
+  function kfBar(c, groups) {
+    if (inLayerMode()) return '';
+    const props = groups.flatMap((g) => KF_GROUPS[g]);
+    if (!props.some((p) => MCKeys.has(c, p))) {
+      return `<p class="hint">Clique no losango ao lado de ${groups.map((g) => KF_NAMES[g]).join(', ').replace(/, ([^,]*)$/, ' ou $1')} para criar um keyframe no ponto do cursor. Depois mova o cursor e mude o valor: outro keyframe é criado e o valor muda aos poucos entre eles.</p>`;
+    }
+    const local = MC.state.time - c.start;
+    const here = props.map((p) => MCKeys.list(c, p) && MCKeys.list(c, p)[MCKeys.indexAt(c, p, local)]).filter(Boolean);
+    const ease = here.length ? (here.every((f) => f.e === 'smooth') ? 'smooth' : here.every((f) => f.e !== 'smooth') ? 'linear' : '') : null;
+    const dis = here.length ? '' : ' disabled title="Leve o cursor até um keyframe para escolher a curva"';
+    return `<div class="section"><h4>Keyframes</h4>
+      <div class="row kf-bar"><div class="btn-group">
+        <button data-act="kfNav:-1" title="Keyframe anterior">‹ Anterior</button>
+        <button data-act="kfNav:1" title="Próximo keyframe">Próximo ›</button></div>
+        <button class="action-btn" data-act="kfClear:${groups.join(',')}" title="Apaga todos os keyframes e fixa o valor do cursor">${MC_icon('reset', 14)} Remover todos</button></div>
+      <div class="row"><label>Até o próximo</label><div class="btn-group">
+        <button data-act="kfEase:linear:${groups.join(',')}" class="${ease === 'linear' ? 'active' : ''}"${dis}>Linear</button>
+        <button data-act="kfEase:smooth:${groups.join(',')}" class="${ease === 'smooth' ? 'active' : ''}"${dis}>Suave</button></div></div></div>`;
+  }
+
   function slider(id, label, clip) {
     const d = CTL[id], v = d.get(clip);
-    return `<div class="row"><label>${label}</label>
+    const kb = KF_OF[id] ? kfButton(clip, KF_OF[id]) : '';
+    return `<div class="row">${kb}<label>${label}</label>
       <input type="range" data-ctl="${id}" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}">
       <input class="val" data-val="${id}" value="${d.fmt(v)}"></div>`;
   }
@@ -77,6 +114,7 @@
         <button data-act="fit:fill" class="${c.transform.fit === 'fill' ? 'active' : ''}">Preencher</button>
         <button data-act="center">Centralizar</button></div></div></div>`;
     }
+    h += kfBar(c, ['pos', 'scale', 'opacity']);
     h += `<div class="section"><h4>Posição e tamanho</h4>${slider('x', 'Horizontal', c)}${slider('y', 'Vertical', c)}${slider('scale', 'Escala', c)}</div>`;
     h += `<div class="section"><h4>Girar${isText ? '' : ' e espelhar'}</h4>${slider('rotation', 'Rotação', c)}
       <div class="row"><div class="btn-group">
@@ -310,7 +348,7 @@
   function audioSection(c, media) {
     if (!media || !media.hasAudio) return `<div class="section"><p class="hint">Este clipe não tem som.</p></div>`;
     const isVideo = c.type === 'video';
-    return `${soundStatus(c)}<div class="section"><h4>Volume</h4>${sw('muted', 'Silenciar', c.audio.muted)}${slider('volume', 'Volume', c)}</div>
+    return `${soundStatus(c)}<div class="section"><h4>Volume</h4>${sw('muted', 'Silenciar', c.audio.muted)}${slider('volume', 'Volume', c)}</div>${kfBar(c, ['volume'])}
       <div class="section"><h4>Fades</h4>${slider('fadeIn', 'Entrada', c)}${slider('fadeOut', 'Saída', c)}</div>
       ${voiceSection(c)}
       <div class="section"><h4>Redução de ruído</h4>${noiseButtons(c)}</div>
@@ -675,6 +713,7 @@
     const c = current();
     if (!c) return;
     const [name, arg] = act.split(':');
+    if (name.startsWith('kf')) { keyframeAction(c, act.split(':')); return; }
     switch (name) {
       case 'fit': MC.edit(() => { c.transform.fit = arg; c.transform.scale = 1; c.transform.x = 0.5; c.transform.y = 0.5; }); break;
       case 'center': MC.edit(() => { c.transform.x = 0.5; c.transform.y = 0.5; }); break;
@@ -781,6 +820,45 @@
     }
   });
 
+  function keyframeAction(c, [name, a1, a2]) {
+    const local = MC.state.time - c.start;
+    if (name === 'kf') {
+      if (!MC.cursorInClip(c)) { MC.toast('Leve o cursor para dentro do clipe para criar um keyframe.'); return; }
+      const props = KF_GROUPS[a1];
+      const t = MC.clipLocalTime(c);
+      const on = props.every((p) => MCKeys.indexAt(c, p, t) >= 0);
+      MC.edit(() => {
+        for (const p of props) {
+          if (on) MCKeys.remove(c, p, t);
+          else MCKeys.set(c, p, t, MC.propValue(c, p));
+        }
+      });
+      return;
+    }
+    if (name === 'kfNav') {
+      const props = tab === 'audio' ? ['volume'] : MCKeys.VISUAL_PROPS;
+      const ts = MCKeys.times(c, props);
+      const dir = Number(a1);
+      const tgt = dir < 0 ? ts.filter((t) => t < local - MCKeys.EPS).pop() : ts.find((t) => t > local + MCKeys.EPS);
+      if (tgt == null) { MC.toast(dir < 0 ? 'Não há keyframe antes do cursor.' : 'Não há keyframe depois do cursor.'); return; }
+      MC.pause();
+      MC.seek(c.start + MC.clamp(tgt, 0, c.length - 1e-3));
+      return;
+    }
+    if (name === 'kfClear') {
+      const props = a1.split(',').flatMap((g) => KF_GROUPS[g]);
+      MC.edit(() => { for (const p of props) MCKeys.clear(c, p, MC.clipLocalTime(c)); });
+      MC.toast('Keyframes removidos. O valor do cursor ficou fixo.');
+      return;
+    }
+    if (name === 'kfEase') {
+      const props = a2.split(',').flatMap((g) => KF_GROUPS[g]);
+      MC.edit(() => {
+        for (const p of props) { const i = MCKeys.indexAt(c, p, local); if (i >= 0) MCKeys.list(c, p)[i].e = a1; }
+      });
+    }
+  }
+
   function setSpeed(c, speed) {
     const old = c.speed || 1;
     const span = c.length * old; // trecho do arquivo usado
@@ -793,6 +871,7 @@
     const m = MC.mediaById(c.mediaId);
     if (m && m.duration) len = Math.min(len, (m.duration - (c.inPoint || 0)) / speed);
     MC.edit(() => {
+      MCKeys.scaleTimes(c, old / speed); // os keyframes acompanham o mesmo trecho do vídeo
       c.speed = speed;
       c.length = Math.max(0.1, len);
       c.audio.fadeIn = Math.min(c.audio.fadeIn, c.length);
@@ -817,6 +896,15 @@
     if (item && MC.state.areaSel !== item.dataset.area) { MC.state.areaSel = item.dataset.area; MC.redraw(); box.querySelectorAll('.area-item').forEach((x) => x.classList.toggle('sel', x === item)); }
   });
   MC.on('change', (d) => { if (!(d && d.live)) render(); });
+  // com keyframes, os valores e os losangos mudam com o cursor
+  let timeT = 0;
+  MC.on('time', () => {
+    const c = MC.selectedClips()[0];
+    if (!c || MC.selectedClips().length !== 1 || !MCKeys.has(c) || (tab !== 'quadro' && tab !== 'audio')) return;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // não atrapalha quem digita
+    if (timeT) return;
+    timeT = setTimeout(() => { timeT = 0; render(); }, MC.state.playing ? 150 : 30);
+  });
   MC.on('layersel', () => { if (tab === 'camadas') render(); });
   MC.on('editGroup', (id) => {
     const g = MC.clipById(id);
