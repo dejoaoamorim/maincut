@@ -18,6 +18,8 @@ window.MC_ICONS = {
   pause: '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/>',
   skipBack: '<path d="M19 5v14L9 12z" fill="currentColor"/><path d="M6 5v14"/>',
   skipFwd: '<path d="M5 5v14l10-7z" fill="currentColor"/><path d="M18 5v14"/>',
+  rewind: '<path d="M11.5 6v12L3 12z" fill="currentColor"/><path d="M21 6v12l-8.5-6z" fill="currentColor"/>',
+  fastFwd: '<path d="M3 6v12l8.5-6z" fill="currentColor"/><path d="M12.5 6v12l8.5-6z" fill="currentColor"/>',
   chevronLeft: '<path d="m15 6-6 6 6 6"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',

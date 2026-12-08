@@ -53,11 +53,14 @@
           <span id="timeNow" class="tc-now">00:00:00:00</span><span class="tc-total">/ <span id="timeTotal">00:00:00:00</span></span>
         </div>
         <div class="transport-buttons">
+          <button class="icon" data-action="shuttleBack" title="Retroceder / mais devagar (J)" data-icon="rewind"></button>
           <button class="icon" data-action="toStart" title="Início (Home)" data-icon="skipBack"></button>
           <button class="icon" data-action="frameBack" title="Quadro anterior (←)" data-icon="chevronLeft"></button>
           <button class="icon play" data-action="play" title="Reproduzir / pausar (Espaço)" data-icon="play"></button>
           <button class="icon" data-action="frameFwd" title="Próximo quadro (→)" data-icon="chevronRight"></button>
           <button class="icon" data-action="toEnd" title="Fim (End)" data-icon="skipFwd"></button>
+          <button class="icon" data-action="shuttleFwd" title="Acelerar (L)" data-icon="fastFwd"></button>
+          <span id="rateBadge" title="Velocidade da reprodução (J diminui, L aumenta, K pausa)"></span>
         </div>
         <div class="transport-right">
           <select id="previewQuality" title="Qualidade da prévia: menor fica mais leve e não muda o arquivo exportado">
@@ -94,7 +97,7 @@
       <button class="small" data-action="addTrack:audio">+ Áudio</button>
       <span class="sep"></span>
       <button class="icon" data-action="zoomOut" title="Diminuir zoom (Ctrl+-)" data-icon="zoomOut"></button>
-      <input type="range" id="zoom" min="10" max="400" step="1" />
+      <input type="range" id="zoom" min="0" max="1000" step="1" />
       <button class="icon" data-action="zoomIn" title="Aumentar zoom (Ctrl+=)" data-icon="zoomIn"></button>
       <button class="icon" data-action="zoomFit" title="Ajustar timeline à tela" data-icon="fit"></button>
     </div>

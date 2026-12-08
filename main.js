@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const ff = require('./engine/ffmpeg');
@@ -161,12 +161,21 @@ ipcMain.handle('media:probe', async (_e, file) => {
 ipcMain.handle('media:visuals', async (_e, file, type, duration) => {
   const out = {};
   try {
-    if (type === 'video') out.strip = await ff.thumbStrip(file, duration, 10);
+    if (type === 'video') {
+      const g = await ff.thumbStrip(file, duration);
+      const size = nativeImage.createFromPath(g.path).getSize();
+      out.strip = g.path;
+      // tamanho de cada quadro na grade (a timeline e o painel não esticam a imagem)
+      if (size.width && size.height) out.grid = { count: g.count, cols: g.cols, rows: g.rows, fw: size.width / g.cols, fh: size.height / g.rows };
+    }
     if (type === 'image') out.strip = file;
   } catch (_) { /* sem miniaturas, segue */ }
   try {
     if (type === 'audio' || type === 'video') out.wave = await ff.waveform(file);
   } catch (_) { /* vídeo sem áudio */ }
+  try {
+    if (type === 'audio' || type === 'video') out.peaks = await ff.peaks(file);
+  } catch (_) { /* sem picos: a timeline usa a imagem da onda */ }
   return out;
 });
 

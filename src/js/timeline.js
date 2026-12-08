@@ -18,8 +18,8 @@
   // ---------- desenho ----------
   function renderRuler(width) {
     const z = S.zoom;
-    const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-    const major = steps.find((s) => s * z >= 90) || 600;
+    const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
+    const major = steps.find((s) => s * z >= 90) || 14400;
     const minor = major / (major >= 1 && major % 5 === 0 ? 5 : 4);
     const total = tx(width);
     let html = '';
@@ -49,16 +49,21 @@
     const fi = Math.min(cw, px(au.fadeIn || 0)), fo = Math.min(cw, px(au.fadeOut || 0));
     const fadeMask = fi > 0.5 || fo > 0.5 ? `-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 ${fi.toFixed(1)}px,#000 ${(cw - fo).toFixed(1)}px,transparent ${cw}px);` : '';
     const waveBg = (url) => `background-image:url('${url}');background-size:${fullW}px ${(gain * 100).toFixed(1)}%;background-position:${offX}px center;${fadeMask}`;
-    if (clip.type === 'video' && vis.strip) {
+    if (clip.type === 'video' && vis.strip && vis.grid) {
+      // quadros no formato certo, repetidos ao longo do clipe (desenhados em paintVisuals)
+      inner += `<div class="thumbs" style="--strip:url('${MC.fileUrl(vis.strip)}');bottom:${waveBelow ? WAVE_H : 0}px"></div>`;
+    } else if (clip.type === 'video' && vis.strip) {
       style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:${fullW}px ${waveBelow ? `calc(100% - ${WAVE_H}px)` : '100%'};background-position:${offX}px 0;`;
     } else if (clip.type === 'image' && vis.strip) {
       style += `background-image:url('${MC.fileUrl(vis.strip)}');background-size:auto 100%;`;
     }
+    // barras do áudio (desenhadas em paintVisuals); sem os picos, usa a imagem da onda
+    const waveInner = vis.peaks ? '<canvas class="bars"></canvas>' : vis.wave ? `<div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div>` : '';
     if (waveBelow) {
       // vídeo com som: a onda fica numa faixa própria, embaixo das miniaturas
-      inner += `<div class="wave below" style="height:${WAVE_H}px">${vis.wave ? `<div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div>` : ''}</div>`;
-    } else if (clip.type === 'audio' && vis.wave && media.hasAudio) {
-      inner += `<div class="wave"><div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div></div>`;
+      inner += `<div class="wave below" style="height:${WAVE_H}px">${waveInner}</div>`;
+    } else if (clip.type === 'audio' && (vis.wave || vis.peaks) && media.hasAudio) {
+      inner += `<div class="wave">${waveInner}</div>`;
     }
     if (clip.type === 'text') label = MC.escape((clip.text.content || '').split('\n')[0] || 'Texto');
     else if (clip.type === 'shape') label = 'Forma';
@@ -112,6 +117,106 @@
     lanes.innerHTML = lh;
     centerTracks();
     updatePlayhead();
+    paintVisuals();
+  }
+
+  // ---------- miniaturas e barras do áudio (só a parte visível de cada clipe) ----------
+  const PAINT_MARGIN = 300; // px desenhados além da área visível
+  const BAR = 4; // largura de cada barra + espaço
+  // cores das barras: normal, perto do pico (amarelo) e estourado (vermelho)
+  const LEVEL_HOT = 0.5; // -6 dBFS
+  const LEVEL_CLIP = 0.97; // -0,3 dBFS
+  const BAR_COLORS = { normal: '#8db3e8', hot: '#f2c14e', clip: '#ff4d4d' };
+  MC.WAVE_LEVELS = { hot: LEVEL_HOT, clip: LEVEL_CLIP };
+
+  function paintVisuals() {
+    const viewL = scroll.scrollLeft - PAINT_MARGIN;
+    const viewR = scroll.scrollLeft + scroll.clientWidth + PAINT_MARGIN;
+    const byId = new Map(S.project.clips.map((c) => [c.id, c]));
+    for (const el of lanes.querySelectorAll('.clip[data-id]')) {
+      const clip = byId.get(el.dataset.id);
+      if (!clip) continue;
+      const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
+      const vis = media ? S.visuals[media.id] : null;
+      if (!vis) continue;
+      const L = px(clip.start), W = Math.max(4, px(clip.length));
+      const x0 = Math.max(0, viewL - L), x1 = Math.min(W, viewR - L);
+      const thumbs = el.querySelector('.thumbs');
+      if (thumbs && vis.grid) paintThumbs(thumbs, clip, media, vis.grid, x0, x1);
+      const bars = el.querySelector('canvas.bars');
+      if (bars && vis.peaks) paintBars(bars, clip, vis.peaks, x0, x1);
+    }
+  }
+
+  function paintThumbs(box, clip, media, g, x0, x1) {
+    const h = box.clientHeight;
+    if (!h || !media.duration) return;
+    const tw = h * (g.fw / g.fh);
+    const k0 = Math.max(0, Math.floor(x0 / tw)), k1 = Math.ceil(x1 / tw);
+    const key = `${k0}:${k1}:${S.zoom}:${h}`;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    let html = '';
+    for (let k = k0; k < k1; k++) {
+      // quadro mais perto do meio desta miniatura
+      const src = (clip.inPoint || 0) + tx((k + 0.5) * tw) * (clip.speed || 1);
+      const i = MC.clamp(Math.round((src / media.duration) * g.count - 0.5), 0, g.count - 1);
+      const col = i % g.cols, row = Math.floor(i / g.cols);
+      html += `<i style="left:${(k * tw).toFixed(1)}px;width:${tw.toFixed(1)}px;background-size:${(g.cols * tw).toFixed(1)}px ${g.rows * h}px;background-position:${(-col * tw).toFixed(1)}px ${-row * h}px"></i>`;
+    }
+    box.innerHTML = html;
+  }
+
+  /** Nível (0..1, já com volume e fades) de cada barra. */
+  function barLevels(clip, pk, j0, j1) {
+    const au = clip.audio || {};
+    const vol = MC.clamp(au.volume == null ? 1 : au.volume, 0, 2);
+    const speed = clip.speed || 1, inP = clip.inPoint || 0;
+    const data = pk.data, rate = pk.rate;
+    const out = new Float32Array(Math.max(0, j1 - j0));
+    for (let j = j0; j < j1; j++) {
+      const la = tx(j * BAR), lb = Math.min(clip.length, tx((j + 1) * BAR));
+      let a = Math.floor((inP + la * speed) * rate), b = Math.ceil((inP + lb * speed) * rate);
+      if (b <= a) b = a + 1;
+      let m = 0;
+      for (let i = Math.max(0, a); i < b && i < data.length; i++) if (data[i] > m) m = data[i];
+      const mid = (la + lb) / 2;
+      let g = vol;
+      if (au.fadeIn > 0 && mid < au.fadeIn) g *= mid / au.fadeIn;
+      if (au.fadeOut > 0 && mid > clip.length - au.fadeOut) g *= Math.max(0, (clip.length - mid) / au.fadeOut);
+      out[j - j0] = m * g;
+    }
+    return out;
+  }
+
+  function paintBars(cv, clip, pk, x0, x1) {
+    const box = cv.parentElement;
+    const h = box.clientHeight;
+    const j0 = Math.max(0, Math.floor(x0 / BAR)), j1 = Math.ceil(x1 / BAR);
+    if (!h || j1 <= j0) { cv.width = 0; return; }
+    const au = clip.audio || {};
+    const key = `${j0}:${j1}:${S.zoom}:${h}:${au.volume}:${au.fadeIn}:${au.fadeOut}`;
+    if (cv.dataset.key === key) return;
+    cv.dataset.key = key;
+    const dpr = window.devicePixelRatio || 1;
+    const w = (j1 - j0) * BAR;
+    cv.style.left = j0 * BAR + 'px';
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const lv = barLevels(clip, pk, j0, j1);
+    const top = 2, room = h - top;
+    for (let j = 0; j < lv.length; j++) {
+      const v = lv[j];
+      if (v <= 0.002) continue;
+      // raiz quadrada: falas baixas continuam visíveis
+      const bh = Math.max(1, Math.min(1, Math.sqrt(v)) * room);
+      ctx.fillStyle = v >= LEVEL_CLIP ? BAR_COLORS.clip : v >= LEVEL_HOT ? BAR_COLORS.hot : BAR_COLORS.normal;
+      ctx.fillRect(j * BAR, h - bh, BAR - 1, bh);
+    }
   }
 
   /** Trilhas no meio da altura da timeline (quando sobra espaço). */
@@ -126,16 +231,34 @@
     playhead.style.left = px(S.time) + 'px';
     if (S.playing) {
       const x = px(S.time);
-      if (x > scroll.scrollLeft + scroll.clientWidth - 60) scroll.scrollLeft = x - 60;
+      const right = scroll.scrollLeft + scroll.clientWidth - 60;
+      if ((S.rate || 1) > 0 && (x > right || x < scroll.scrollLeft)) scroll.scrollLeft = x - 60;
+      // tocando para trás (J): a página vira para a esquerda
+      if ((S.rate || 1) < 0 && (x < scroll.scrollLeft + 60 || x > right + 60)) scroll.scrollLeft = x - scroll.clientWidth + 60;
     }
   }
 
   // ---------- zoom ----------
+  // O mínimo acompanha a duração: no zoom mínimo a timeline inteira cabe com folga na tela.
+  const ZOOM_MAX = 400;
+  const zoomMin = () => {
+    const d = Math.max(1, MC.duration());
+    return Math.max(0.005, Math.min(10, ((scroll.clientWidth || 800) - 40) / d / 2));
+  };
+  // a barra de zoom é logarítmica (0..1000), para ir de horas a quadros num só arraste
+  const sliderFromZoom = (z) => {
+    const lo = Math.log(zoomMin()), hi = Math.log(ZOOM_MAX);
+    return Math.round(MC.clamp((Math.log(z) - lo) / (hi - lo), 0, 1) * 1000);
+  };
+  const zoomFromSlider = (v) => {
+    const lo = Math.log(zoomMin()), hi = Math.log(ZOOM_MAX);
+    return Math.exp(lo + (v / 1000) * (hi - lo));
+  };
   function setZoom(z, anchorTime) {
     const anchor = anchorTime == null ? S.time : anchorTime;
     const anchorX = px(anchor) - scroll.scrollLeft;
-    S.zoom = MC.clamp(z, 10, 400);
-    zoomInput.value = S.zoom;
+    S.zoom = MC.clamp(z, zoomMin(), ZOOM_MAX);
+    zoomInput.value = sliderFromZoom(S.zoom);
     render();
     scroll.scrollLeft = px(anchor) - anchorX;
   }
@@ -147,7 +270,7 @@
     setZoom((scroll.clientWidth - 40) / d, 0);
     scroll.scrollLeft = 0;
   };
-  zoomInput.addEventListener('input', () => setZoom(Number(zoomInput.value)));
+  zoomInput.addEventListener('input', () => setZoom(zoomFromSlider(Number(zoomInput.value))));
   scroll.addEventListener('wheel', (e) => {
     if (e.ctrlKey) {
       e.preventDefault();
@@ -159,7 +282,11 @@
       scroll.scrollLeft += e.deltaY;
     }
   }, { passive: false });
-  scroll.addEventListener('scroll', () => { headers.style.transform = `translateY(${-scroll.scrollTop}px)`; });
+  let paintQueued = false;
+  scroll.addEventListener('scroll', () => {
+    headers.style.transform = `translateY(${-scroll.scrollTop}px)`;
+    if (!paintQueued) { paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintVisuals(); }); }
+  });
 
   snapBtn.classList.toggle('on', S.snap);
   snapBtn.addEventListener('click', () => { S.snap = !S.snap; snapBtn.classList.toggle('on', S.snap); });
@@ -614,8 +741,8 @@
     window.addEventListener('pointerup', up);
   });
 
-  zoomInput.value = S.zoom;
-  MC.on('change', render);
+  zoomInput.value = sliderFromZoom(S.zoom);
+  MC.on('change', () => { render(); zoomInput.value = sliderFromZoom(S.zoom); });
   MC.on('selection', render);
   MC.on('project', render);
   MC.on('visuals', render);

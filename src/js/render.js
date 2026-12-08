@@ -175,7 +175,8 @@
       return;
     }
     if (playing) {
-      if (el.playbackRate !== (clip.speed || 1)) el.playbackRate = clip.speed || 1;
+      const pr = (clip.speed || 1) * Math.max(0.0625, MC.state.rate || 1);
+      if (el.playbackRate !== pr) el.playbackRate = pr;
       if (Math.abs(el.currentTime - src) > 0.3 && !el.seeking) el.currentTime = src;
       if (el.paused) el.play().catch(() => {});
     } else {
@@ -187,7 +188,8 @@
   /** Mantém cada elemento de mídia no ponto certo. */
   function syncMedia(t) {
     const p = MC.state.project;
-    const playing = MC.state.playing;
+    // para trás os elementos ficam parados e só acompanham o cursor (o navegador não toca ao contrário)
+    const playing = MC.state.playing && (MC.state.rate || 1) > 0;
     const tplan = MCTrans.plan(p);
     for (const clip of p.clips) {
       if (clip.type !== 'video' && clip.type !== 'audio') continue;
@@ -610,9 +612,10 @@
   function tick() {
     if (MC.state.playing) {
       const now = performance.now();
-      let t = playStartTime + (now - playStartWall) / 1000;
+      let t = playStartTime + (MC.state.rate || 1) * (now - playStartWall) / 1000;
       const end = MC.duration();
       if (t >= end) { t = end; MC.pause(); }
+      if (t <= 0 && MC.state.rate < 0) { t = 0; MC.pause(); }
       MC.state.time = t;
       MC.emit('time');
       needsDraw = true;
@@ -622,10 +625,12 @@
     requestAnimationFrame(tick);
   }
 
-  MC.play = () => {
+  MC.play = (rate) => {
     if (MC.state.playing) return;
     startAudioGraph();
-    if (MC.state.time >= MC.duration() - 0.01) MC.state.time = 0;
+    MC.state.rate = rate || 1;
+    if (MC.state.rate > 0 && MC.state.time >= MC.duration() - 0.01) MC.state.time = 0;
+    if (MC.state.rate < 0 && MC.state.time <= 0.01) { MC.state.rate = 1; return; }
     MC.state.playing = true;
     playStartWall = performance.now();
     playStartTime = MC.state.time;
@@ -652,6 +657,28 @@
     MC.emit('playstate');
   };
   MC.togglePlay = () => (MC.state.playing ? MC.pause() : MC.play());
+
+  // ---------- J / L: velocidade da reprodução ----------
+  // Cada toque sobe (L) ou desce (J) um degrau. Abaixo de 0,5x a reprodução passa a ser para trás.
+  const RATES = [-3, -2, -1, -0.5, 0.5, 1, 2, 3];
+  MC.RATES = RATES;
+  MC.setRate = (r) => {
+    if (MC.state.playing) { playStartTime = MC.state.time; playStartWall = performance.now(); }
+    MC.state.rate = r;
+    if (r < 0 && MC.state.time <= 0.01) { MC.pause(); return; }
+    MC.emit('playstate');
+  };
+  MC.shuttle = (dir) => {
+    if (!MC.state.playing) {
+      if (dir < 0 && MC.state.time <= 0.01) return;
+      MC.play(dir > 0 ? 1 : -1);
+      return;
+    }
+    const cur = MC.state.rate || 1;
+    let i = RATES.indexOf(cur);
+    if (i < 0) i = RATES.findIndex((r) => r > cur) - (dir > 0 ? 1 : 0);
+    MC.setRate(RATES[MC.clamp(i + dir, 0, RATES.length - 1)]);
+  };
   MC.seek = (t) => {
     MC.state.time = MC.clamp(t, 0, Math.max(0, MC.duration()));
     if (MC.state.playing) { playStartWall = performance.now(); playStartTime = MC.state.time; }

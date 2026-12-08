@@ -114,7 +114,7 @@ button.secondary:hover { background: #2d3441; }
 .tc-total { color: var(--dim); font-size: 12px; }
 .transport-right { display: flex; justify-content: flex-end; }
 .transport-right select { flex: 0 0 auto; width: 120px; background: var(--panel-3); border-color: transparent; font-weight: 600; padding: 6px 8px; }
-.transport-buttons { display: flex; gap: 4px; align-items: center; }
+.transport-buttons { display: flex; gap: 4px; align-items: center; position: relative; }
 .transport-buttons .play { width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: #0e1014; }
 .transport-buttons .play:hover { background: #fff !important; color: #000 !important; }
 
@@ -435,3 +435,13 @@ textarea.text-input.small { min-height: 34px; }
 
 .tpl-team { font-style: normal; color: #7fd1a8; }
 .tpl-folder { margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
+
+/* ---------- miniaturas e barras do áudio na timeline ---------- */
+.clip .thumbs { position: absolute; left: 0; right: 0; top: 0; overflow: hidden; pointer-events: none; background: #0b0d10; }
+.clip .thumbs i { position: absolute; top: 0; bottom: 0; background-image: var(--strip); background-repeat: no-repeat; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.55); }
+.clip .wave canvas.bars { position: absolute; top: 0; pointer-events: none; }
+.clip.audio .wave { overflow: hidden; }
+.media-card .thumb .frame { max-width: 100%; max-height: 100%; background-repeat: no-repeat; }
+#rateBadge { display: none; position: absolute; left: 100%; top: 50%; transform: translateY(-50%); min-width: 38px; margin-left: 8px; padding: 2px 7px; border-radius: 5px; background: var(--brand); color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
+#rateBadge.on { display: inline-block; }
+#rateBadge.rev { background: #b4572a; }

@@ -78,7 +78,15 @@
       const v = S.visuals[m.id] || {};
       let thumb;
       if (m.type === 'audio') thumb = `<div class="thumb audio" style="${v.wave ? `background-image:url('${MC.fileUrl(v.wave)}')` : ''}">${v.wave ? '' : MC_icon('music', 26)}</div>`;
-      else if (v.strip) thumb = `<div class="thumb" style="background-image:url('${MC.fileUrl(v.strip)}');background-size:${m.type === 'video' ? '1000% 100%' : 'cover'};background-position:${m.type === 'video' ? '22% 0' : 'center'}"></div>`;
+      else if (v.strip && v.grid) {
+        // um quadro do vídeo, no formato dele (sem esticar), centralizado no cartão
+        const g = v.grid;
+        const i = Math.min(g.count - 1, Math.round(g.count * 0.2));
+        const col = i % g.cols, row = Math.floor(i / g.cols);
+        const pos = (n, total) => (total > 1 ? (n / (total - 1)) * 100 : 0).toFixed(3) + '%';
+        const wide = g.fw / g.fh >= 16 / 9;
+        thumb = `<div class="thumb"><div class="frame" style="${wide ? 'width:100%' : 'height:100%'};aspect-ratio:${g.fw.toFixed(2)}/${g.fh.toFixed(2)};background-image:url('${MC.fileUrl(v.strip)}');background-size:${g.cols * 100}% ${g.rows * 100}%;background-position:${pos(col, g.cols)} ${pos(row, g.rows)}"></div></div>`;
+      } else if (v.strip) thumb = `<div class="thumb" style="background-image:url('${MC.fileUrl(v.strip)}');background-size:${m.type === 'video' ? '1000% 100%' : 'cover'};background-position:${m.type === 'video' ? '22% 0' : 'center'}"></div>`;
       else thumb = `<div class="thumb">${MC_icon(m.type === 'image' ? 'image' : 'video', 26)}</div>`;
       const dur = m.type === 'image' ? 'Imagem' : MC.fmtTime(m.duration, false);
       const missing = S.missing.has(m.id) ? `<div class="missing">Arquivo não encontrado<br>clique para localizar</div>` : '';
