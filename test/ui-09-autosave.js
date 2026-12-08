@@ -68,7 +68,10 @@ app.on('browser-window-created', (_e, win) => {
           ok('trabalho de antes da queda recuperado', name === 'Antes de travar', name);
           finish();
         });
-        win.webContents.forcefullyCrashRenderer();
+        // derruba o processo da tela como um travamento real (falta de memória, driver…).
+        // forcefullyCrashRenderer() não derruba nada no runner do GitHub (Ubuntu): a tela fica de pé
+        // e nem 'render-process-gone' chega; matar o processo funciona igual no Linux e no Windows.
+        process.kill(win.webContents.getOSProcessId(), 'SIGKILL');
         // numa máquina lenta (o CI) a tela nova pode levar bem mais que alguns segundos para subir
         setTimeout(() => { ok('tela recarregou em até 45 s', false); finish(); }, 45000);
         return;
