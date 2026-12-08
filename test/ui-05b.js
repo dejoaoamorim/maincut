@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Teste dos ajustes da 0.5.1: borda azul ao redimensionar a timeline, projeto novo com uma trilha
- * de vídeo, onda do áudio acompanhando volume e fades.
+ * de vídeo, barras do áudio acompanhando volume e fades.
  * Uso: npx electron test/ui-05b.js <video-com-som.mp4> <musica.mp3> <pasta-de-saida>
  */
 const { app } = require('electron');
@@ -41,15 +41,22 @@ app.on('browser-window-created', (_e, win) => {
       const h2 = await js(`document.getElementById('timelineArea').getBoundingClientRect().height`);
       console.log('altura da timeline:', Math.round(r.h), '->', Math.round(h2), drag ? '(borda azul durante o arraste)' : '');
       if (!drag || h2 < r.h + 80) errors.push('redimensionar a timeline falhou');
-      // volume e fades na onda
-      const info = async () => js(`[...document.querySelectorAll('.clip .wave-img')].map(w => ({ size: w.style.backgroundSize, mask: w.style.webkitMaskImage || '' }))`);
-      console.log('onda 100%:', JSON.stringify(await info()));
+      // volume e fades nas barras do áudio (desde a 0.7.1 a onda virou barras por nível, num <canvas>)
+      for (let i = 0; i < 40 && (await js(`document.querySelectorAll('.clip canvas.bars').length`)) < 2; i++) await wait(250);
+      const info = async () => js(`[...document.querySelectorAll('.clip canvas.bars')].map(cv => {
+        const d = cv.width && cv.height ? cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data : [];
+        let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+        return { px: n, key: cv.dataset.key };
+      })`);
+      const before = await info();
+      console.log('barras 100%:', JSON.stringify(before));
       await shot('02-volume-100.png');
       await js(`MC.edit(p => { const [v, a] = p.clips; v.audio.volume = 0.3; a.audio.volume = 2; a.audio.fadeIn = 1.5; a.audio.fadeOut = 2; a.start = 1; })`);
       await wait(400);
       const after = await info();
-      console.log('onda 30% / 200% com fades:', JSON.stringify(after));
-      if (!/54\.\d%/.test(after[0].size) || !/141\.\d%/.test(after[1].size) || !/transparent/.test(after[1].mask)) errors.push('onda não acompanhou volume/fades');
+      console.log('barras 30% / 200% com fades:', JSON.stringify(after));
+      if (before.length !== 2 || after.length !== 2) errors.push('barras do áudio não apareceram nos 2 clipes');
+      else if (!(after[0].px < before[0].px) || !(after[1].px > before[1].px) || !/:2:1\.5:2$/.test(after[1].key)) errors.push('barras não acompanharam volume/fades');
       await shot('03-volume-30-200-fades.png');
     } catch (err) {
       errors.push('ERRO DO TESTE: ' + err.stack);

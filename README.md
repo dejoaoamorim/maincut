@@ -65,6 +65,7 @@ npm install
 npm run models     # baixa o modelo de separação de voz (~38 MB)
 npm start          # abre o app
 npm test           # testa o motor de exportação, as transições e as legendas
+npm run test:ui    # testa a interface (no Linux sem tela: xvfb-run -a npm run test:ui)
 npm run dist       # gera o instalador em dist/ (no Windows)
 ```
 
