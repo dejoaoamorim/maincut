@@ -37,6 +37,11 @@ function createWindow() {
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // a tela travou ou caiu: recarrega, e ao abrir de novo o app oferece recuperar o projeto
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || !win || win.isDestroyed()) return;
+    win.webContents.reload();
+  });
   win.on('close', (e) => {
     if (win.__allowClose) return;
     e.preventDefault();
@@ -217,6 +222,14 @@ ipcMain.handle('project:open', async (_e, givenPath) => {
   const data = fs.readFileSync(target, 'utf8');
   return { path: target, data };
 });
+
+// ---------- salvamento automático e recuperação ----------
+let autosaveStore = null;
+const autosave = () => autosaveStore || (autosaveStore = require('./engine/autosave').createAutosave(path.join(app.getPath('userData'), 'autosave')));
+ipcMain.handle('autosave:write', (_e, payload) => { try { return autosave().write(payload || {}); } catch (_) { return false; } });
+ipcMain.handle('autosave:clear', () => { try { autosave().clear(); } catch (_) { /* nada a apagar */ } return true; });
+ipcMain.handle('autosave:pending', () => autosave().read());
+ipcMain.handle('autosave:discard', () => { try { return autosave().discard(); } catch (_) { return null; } });
 
 ipcMain.handle('media:exists', (_e, files) => files.map((f) => fs.existsSync(f)));
 
