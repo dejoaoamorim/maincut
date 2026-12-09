@@ -110,15 +110,16 @@
       const color = t.kind === 'video' ? 'var(--clip-video)' : t.kind === 'audio' ? 'var(--clip-audio)' : 'var(--clip-text)';
       const showHide = t.kind !== 'audio';
       const showMute = t.kind !== 'text';
-      hh += `<div class="track-header" data-track="${t.id}" style="height:${h}px">
+      hh += `<div class="track-header${t.locked ? ' locked' : ''}" data-track="${t.id}" style="height:${h}px">
         <span class="kind" style="background:${color}"></span>
         <span class="name" title="${MC.escape(t.name)}">${MC.escape(t.name)}</span>
+        <button data-tact="lock" class="${t.locked ? 'off' : ''}" title="${t.locked ? 'Desbloquear trilha' : 'Bloquear trilha'}">${MC_icon(t.locked ? 'lock' : 'unlock', 14)}</button>
         ${showHide ? `<button data-tact="hide" class="${t.hidden ? 'off' : ''}" title="${t.hidden ? 'Mostrar trilha' : 'Ocultar trilha'}">${MC_icon(t.hidden ? 'eyeOff' : 'eye', 15)}</button>` : ''}
         ${showMute ? `<button data-tact="mute" class="${t.muted ? 'off' : ''}" title="${t.muted ? 'Ativar som' : 'Silenciar trilha'}">${MC_icon(t.muted ? 'volumeOff' : 'volume', 15)}</button>` : ''}
         <button data-tact="remove" title="Remover trilha">${MC_icon('x', 14)}</button>
       </div>`;
       const clips = p.clips.filter((c) => c.trackId === t.id).map(clipHTML).join('');
-      lh += `<div class="lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}" data-track="${t.id}" data-kind="${t.kind}" style="height:${h}px">${clips}</div>`;
+      lh += `<div class="lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}${t.locked ? ' locked-track' : ''}" data-track="${t.id}" data-kind="${t.kind}" style="height:${h}px">${clips}</div>`;
     }
     headers.innerHTML = hh;
     lanes.innerHTML = lh;
@@ -229,7 +230,7 @@
   /** Trilhas no meio da altura da timeline (quando sobra espaço). */
   function centerTracks() {
     const total = S.project.tracks.reduce((h, t) => h + TRACK_H[t.kind], 0);
-    const free = scroll.clientHeight - ruler.offsetHeight - total;
+    const free = scroll.clientHeight - ruler.offsetHeight - total - 36; // 36: faixa livre embaixo (#lanes)
     const pad = Math.max(0, Math.floor(free / 2)) + 'px';
     if (lanes.style.paddingTop !== pad) { lanes.style.paddingTop = pad; headers.style.paddingTop = pad; }
   }
@@ -351,9 +352,18 @@
     return null;
   }
 
+  /** O ponteiro passou da última trilha do tipo? Vídeo e texto: acima da mais alta; áudio: abaixo da mais baixa. */
+  function beyondKind(clientY, kind) {
+    const els = [...lanes.children].filter((el) => el.dataset.kind === kind);
+    if (!els.length) return false;
+    if (kind === 'audio') return clientY >= els[els.length - 1].getBoundingClientRect().bottom;
+    return clientY < els[0].getBoundingClientRect().top;
+  }
+
   lanes.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    const clipEl = e.target.closest('.clip');
+    let clipEl = e.target.closest('.clip');
+    if (clipEl && clipEl.closest('.locked-track')) clipEl = null; // trilha bloqueada: clipes não se mexem
     if (!clipEl) {
       // clique vazio: move o cursor e limpa a seleção (ou seleção por retângulo)
       startMarquee(e);
@@ -386,7 +396,7 @@
 
   lanes.addEventListener('dblclick', (e) => {
     const clipEl = e.target.closest('.clip');
-    if (!clipEl) return;
+    if (!clipEl || clipEl.closest('.locked-track')) return;
     const clip = MC.clipById(clipEl.dataset.id);
     if (clip && clip.type === 'text') MC.emit('focusText');
     if (clip && clip.type === 'group') MC.emit('editGroup', clip.id);
@@ -400,6 +410,12 @@
     const single = moving.length === 1;
     const kind = MC.trackKindFor(clip.type);
     let started = false;
+    let newTrack = null; // trilha criada durante o arraste (some se o clipe voltar)
+    const dropNewTrack = () => {
+      if (!newTrack) return;
+      S.project.tracks = S.project.tracks.filter((t) => t !== newTrack);
+      newTrack = null;
+    };
     const move = (ev) => {
       if (!started && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - e.clientY) < 3) return;
       if (!started) { started = true; MC.beginEdit(); }
@@ -417,7 +433,15 @@
       for (const o of orig) o.c.start = o.start + dt;
       if (single) {
         const lane = laneAt(ev.clientY);
-        if (lane && lane.dataset.kind === kind) clip.trackId = lane.dataset.track;
+        const target = lane && lane.dataset.kind === kind && !lane.classList.contains('locked-track') ? lane.dataset.track : null;
+        if (target && (!newTrack || target !== newTrack.id)) {
+          clip.trackId = target;
+          dropNewTrack();
+        } else if (!target && beyondKind(ev.clientY, kind)) {
+          // passou da última trilha do tipo (acima para vídeo/texto, abaixo para áudio): cria uma nova
+          if (!newTrack) newTrack = MC.addTrack(S.project, kind);
+          clip.trackId = newTrack.id;
+        }
       }
       MC.emit('change', { live: true });
     };
@@ -426,6 +450,7 @@
       window.removeEventListener('pointerup', up);
       showSnap(null);
       if (!started) return;
+      if (newTrack && !S.project.clips.some((c) => c.trackId === newTrack.id)) dropNewTrack();
       // sem sobreposição na mesma trilha: se encostar, volta ao lugar
       const bad = moving.some((c) => MC.overlaps(c.trackId, c.start, c.start + c.length, ignore));
       if (bad) {
@@ -437,6 +462,7 @@
         } else {
           for (const o of orig) { o.c.start = o.start; o.c.trackId = o.trackId; }
         }
+        if (newTrack && !S.project.clips.some((c) => c.trackId === newTrack.id)) dropNewTrack();
         MC.toast('Não há espaço livre ali na trilha.');
       }
       MC.endEdit();
@@ -509,7 +535,7 @@
       const L = Math.min(x0, x1), T = Math.min(y0, y1), Wd = Math.abs(x1 - x0), Hd = Math.abs(y1 - y0);
       Object.assign(box.style, { left: L + 'px', top: T + 'px', width: Wd + 'px', height: Hd + 'px' });
       const sel = add ? new Set(before) : new Set();
-      for (const el of lanes.querySelectorAll('.clip')) {
+      for (const el of lanes.querySelectorAll('.lane:not(.locked-track) .clip')) {
         const cr = el.getBoundingClientRect();
         const cl = cr.left - r.left, ct = cr.top - r.top;
         if (cl < L + Wd && cl + cr.width > L && ct < T + Hd && ct + cr.height > T) sel.add(el.dataset.id);
@@ -551,14 +577,21 @@
       const t = p.tracks.find((x) => x.id === id);
       if (act === 'hide') t.hidden = !t.hidden;
       if (act === 'mute') t.muted = !t.muted;
+      if (act === 'lock') {
+        t.locked = !t.locked;
+        // bloqueou: os clipes dela saem da seleção
+        if (t.locked) for (const c of p.clips) if (c.trackId === id) S.selection.delete(c.id);
+      }
     });
+    if (act === 'lock') MC.emit('selection');
   });
 
   // ---------- soltar mídia na timeline ----------
   lanes.addEventListener('dragover', (e) => {
     if (!e.dataTransfer.types.includes('mc/media')) return;
     e.preventDefault();
-    const lane = e.target.closest('.lane');
+    let lane = e.target.closest('.lane');
+    if (lane && lane.classList.contains('locked-track')) lane = null;
     lanes.querySelectorAll('.drop-ok').forEach((l) => l !== lane && l.classList.remove('drop-ok'));
     if (lane) lane.classList.add('drop-ok');
   });
@@ -577,7 +610,7 @@
   MC.split = () => {
     const t = S.time;
     let targets = MC.selectedClips().filter((c) => t > c.start + 0.02 && t < c.start + c.length - 0.02);
-    if (!targets.length) targets = S.project.clips.filter((c) => t > c.start + 0.02 && t < c.start + c.length - 0.02 && !MC.trackById(c.trackId).hidden);
+    if (!targets.length) targets = S.project.clips.filter((c) => t > c.start + 0.02 && t < c.start + c.length - 0.02 && !MC.trackById(c.trackId).hidden && !MC.trackById(c.trackId).locked);
     if (!targets.length) { MC.toast('Posicione o cursor sobre um clipe para dividir.'); return; }
     MC.edit((p) => {
       const newSel = new Set();
@@ -694,7 +727,7 @@
         if (c.shape) l.shape = MC.clone(c.shape);
         return l;
       });
-      const topText = p.tracks.find((t) => t.kind === 'text' && ok.some((c) => c.trackId === t.id));
+      const topText = p.tracks.find((t) => t.kind === 'text' && !t.locked && ok.some((c) => c.trackId === t.id));
       const ids = new Set(ok.map((c) => c.id));
       p.clips = p.clips.filter((c) => !ids.has(c.id));
       const track = topText && !MC.overlaps(topText.id, start, end) ? topText : MC.trackWithRoom(p, 'text', start, end - start);

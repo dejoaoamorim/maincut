@@ -285,7 +285,7 @@
         delete c.transition; // a transição depende do vizinho: não vai junto
         c.start = at + (src.start - clipboard.base);
         const kind = MC.trackKindFor(c.type);
-        let track = p.tracks.find((t) => t.id === src.trackId && t.kind === kind);
+        let track = p.tracks.find((t) => t.id === src.trackId && t.kind === kind && !t.locked);
         if (!track || MC.overlaps(track.id, c.start, c.start + c.length)) track = MC.trackWithRoom(p, kind, c.start, c.length, track && track.id);
         c.trackId = track.id;
         if (MC.overlaps(track.id, c.start, c.start + c.length)) c.start = MC.freeSpot(track.id, c.start, c.length);

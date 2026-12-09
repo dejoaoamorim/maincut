@@ -108,6 +108,8 @@ MC.setDirty = (d) => { MC.state.dirty = d; MC.emit('dirty'); };
 MC.mediaById = (id) => MC.state.project.media.find((m) => m.id === id);
 MC.clipById = (id) => MC.state.project.clips.find((c) => c.id === id);
 MC.trackById = (id) => MC.state.project.tracks.find((t) => t.id === id);
+/** O clipe está numa trilha bloqueada (cadeado)? */
+MC.clipLocked = (c) => !!(c && MC.trackById(c.trackId)?.locked);
 MC.duration = () => MC.state.project.clips.reduce((e, c) => Math.max(e, c.start + c.length), 0);
 MC.selectedClips = () => MC.state.project.clips.filter((c) => MC.state.selection.has(c.id));
 MC.trackKindFor = (clipType) => (clipType === 'audio' ? 'audio' : clipType === 'text' || clipType === 'shape' || clipType === 'group' ? 'text' : 'video');
@@ -138,7 +140,8 @@ MC.freeSpot = (trackId, from, len) => {
 /** Acha (ou cria) uma trilha do tipo pedido com espaço livre no intervalo. */
 MC.trackWithRoom = (project, kind, start, len, preferId) => {
   // a trilha de legendas só recebe legendas (títulos e GCs vão para as outras trilhas de texto)
-  const tracks = project.tracks.filter((t) => t.kind === kind && !t.subtitles);
+  // trilhas bloqueadas não recebem nada novo
+  const tracks = project.tracks.filter((t) => t.kind === kind && !t.subtitles && !t.locked);
   const ordered = kind === 'video' ? tracks.slice().reverse() : tracks; // vídeo: de baixo para cima
   if (preferId) {
     const p = tracks.find((t) => t.id === preferId);
@@ -149,8 +152,10 @@ MC.trackWithRoom = (project, kind, start, len, preferId) => {
 };
 
 MC.addTrack = (project, kind) => {
-  const n = project.tracks.filter((t) => t.kind === kind).length + 1;
   const names = { video: 'Vídeo', audio: 'Áudio', text: 'Texto' };
+  // próximo número livre (se o Vídeo 2 foi removido e sobrou o 3, o novo é o 4)
+  const used = project.tracks.filter((t) => t.kind === kind).map((t) => Number((t.name.match(/(\d+)\s*$/) || [])[1]) || 0);
+  const n = Math.max(project.tracks.filter((t) => t.kind === kind).length, ...used) + 1;
   const track = { id: MC.uid(), kind, name: `${names[kind]} ${n}` };
   if (kind === 'audio') project.tracks.push(track);
   else if (kind === 'text') project.tracks.unshift(track);
@@ -229,7 +234,7 @@ MC.addMediaToTimeline = (media, at, preferTrackId) => {
     const clip = MC.makeClip(media.type, media, null, 0);
     let start = at == null ? MC.state.time : at;
     let track = preferTrackId && MC.trackById(preferTrackId);
-    if (!track || track.kind !== kind) {
+    if (!track || track.kind !== kind || track.locked) {
       track = MC.trackWithRoom(p, kind, start, clip.length);
     }
     if (MC.overlaps(track.id, start, start + clip.length)) start = MC.freeSpot(track.id, start, clip.length);

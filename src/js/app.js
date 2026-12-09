@@ -229,7 +229,7 @@
   Object.assign(ACTIONS, {
     copy: MC.copySelected,
     paste: MC.pasteClips,
-    selectAll: () => { S.selection = new Set(S.project.clips.map((c) => c.id)); MC.emit('selection'); },
+    selectAll: () => { S.selection = new Set(S.project.clips.filter((c) => !MC.clipLocked(c)).map((c) => c.id)); MC.emit('selection'); },
     deselect: () => { S.selection.clear(); MC.emit('selection'); },
     back1s: () => step(-1),
     fwd1s: () => step(1),

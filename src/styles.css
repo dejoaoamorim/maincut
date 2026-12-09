@@ -175,11 +175,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 #tlToolbar #zoom { width: 110px; }
 button.toggle { padding: 4px 10px; border-radius: 5px; color: var(--muted); font-size: 12px; border: 1px solid var(--line); }
 button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var(--brand-hi); }
-#timeline { flex: 1; display: grid; grid-template-columns: 172px minmax(0, 1fr) var(--meter-w, 84px); min-height: 0; }
+#timeline { flex: 1; display: grid; grid-template-columns: 192px minmax(0, 1fr) var(--meter-w, 84px); min-height: 0; }
 #tlHeaders { border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
 .ruler-corner { height: 26px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 #trackHeaders { overflow: hidden; }
-.track-header { display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border-bottom: 1px solid #1d2129; font-size: 12px; color: var(--muted); }
+.track-header { display: flex; align-items: center; gap: 3px; padding: 0 6px 0 10px; border-bottom: 1px solid #1d2129; font-size: 12px; color: var(--muted); }
 .track-header .name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .track-header button { width: 22px; height: 22px; flex-shrink: 0; border-radius: 4px; display: grid; place-items: center; color: var(--dim); }
 .track-header button:hover { background: var(--panel-3); color: var(--text); }
@@ -191,6 +191,8 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 #ruler .tick { position: absolute; bottom: 0; width: 1px; background: #3a414d; }
 #ruler .label { position: absolute; top: 3px; font-size: 10px; color: var(--dim); transform: translateX(3px); font-variant-numeric: tabular-nums; }
 #lanes { position: relative; }
+/* sempre sobra uma faixa abaixo da última trilha: soltar um áudio ali cria o Áudio 2 */
+#lanes, #trackHeaders { padding-bottom: 36px; }
 .lane { position: relative; border-bottom: 1px solid #1d2129; }
 .lane.drop-ok { background: rgba(31, 111, 224, 0.08); }
 .lane.text-lane, .lane.audio-lane { }
@@ -213,6 +215,12 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 .clip .fade.out { right: 0; background: linear-gradient(to left, rgba(0, 0, 0, 0.55), transparent); }
 .clip.muted-audio .wave { opacity: 0.25; }
 .lane.hidden-track .clip, .lane.muted-track .clip { filter: grayscale(0.8) brightness(0.6); }
+/* trilha bloqueada (cadeado): listrada e opaca, os clipes não respondem ao mouse */
+.lane.locked-track .clip { opacity: 0.45; cursor: default; }
+.lane.locked-track::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none;
+  background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 6px, rgba(0, 0, 0, 0.18) 6px 12px); }
+.track-header.locked { background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 0 6px, transparent 6px 12px); }
+.track-header.locked .name { opacity: 0.6; }
 #playhead { position: absolute; top: 0; bottom: 0; width: 0; z-index: 8; pointer-events: none; }
 #playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #ff4d5a; }
 #playhead .ph-head { position: absolute; top: 2px; left: -7px; width: 14px; height: 16px; background: #ff4d5a; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); pointer-events: auto; cursor: ew-resize; }
