@@ -112,6 +112,50 @@ app.on('browser-window-created', (_e, win) => {
       await js(`MC.openAutomation()`);
       await wait(300);
       await shot('02-registro.png');
+      // MCP direto por HTTP com endereço, porta e token (como o Claude Code), lidos da tela
+      const http0 = require('http');
+      const httpRpc = (port, token, body) => new Promise((r, j) => { const q = http0.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` } }, (res) => { let d = ''; res.on('data', (x) => { d += x; }); res.on('end', () => r({ status: res.statusCode, json: d ? JSON.parse(d) : null })); }); q.on('error', j); q.end(JSON.stringify(body)); });
+      const ui = () => js(`({ addr: document.querySelector('[data-au-addr]').value, port: +document.querySelector('[data-au="port"]').value, token: document.querySelector('[data-au-token]').value, type: document.querySelector('[data-au-token]').type, status: document.querySelector('.auto-status').textContent.trim() })`);
+      let u = await ui();
+      console.log('tela:', u.addr + ':' + u.port, 'token', u.type, '·', u.status);
+      if (u.addr !== '127.0.0.1' || u.type !== 'password' || !/Ligado/.test(u.status)) errors.push('tela de endereço/token errada: ' + JSON.stringify(u));
+      const viaHttp = await httpRpc(u.port, u.token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project', arguments: {} } });
+      const projHttp = JSON.parse(viaHttp.json.result.content[0].text);
+      console.log('HTTP direto:', viaHttp.status, 'clipes', projHttp.clips.length);
+      if (viaHttp.status !== 200 || !projHttp.clips.length) errors.push('MCP por HTTP direto falhou');
+      await js(`document.querySelector('[data-au="reveal"]').click()`);
+      await wait(150);
+      if ((await ui()).type !== 'text') errors.push('mostrar token não funcionou');
+      await js(`document.querySelector('[data-au="copy-token"]').click()`);
+      await wait(150);
+      const { clipboard } = require('electron');
+      if (clipboard.readText() !== u.token) errors.push('copiar token não copiou');
+      await js(`document.querySelector('[data-au="code"]').click()`);
+      await wait(200);
+      if (!clipboard.readText().includes(`--transport http`) || !clipboard.readText().includes(u.token)) errors.push('comando do Claude Code sem endereço/token: ' + clipboard.readText());
+      await shot('03-endereco-token.png');
+      // novo token: o antigo para de valer, a ponte do Claude Desktop continua funcionando
+      const oldToken = u.token;
+      await js(`document.querySelector('[data-au="new-token"]').click()`);
+      await wait(300);
+      u = await ui();
+      const recusa = await httpRpc(u.port, oldToken, { jsonrpc: '2.0', id: 2, method: 'ping' });
+      const aceito = await httpRpc(u.port, u.token, { jsonrpc: '2.0', id: 3, method: 'ping' });
+      console.log('novo token: antigo =', recusa.status, '· novo =', aceito.status);
+      if (u.token === oldToken || recusa.status !== 401 || aceito.status !== 200) errors.push('novo token não funcionou');
+      const pingPonte = await c.rpc('tools/list', {});
+      if (!pingPonte.result || !pingPonte.result.tools.length) errors.push('ponte não acompanhou o token novo');
+      // troca de porta pela tela
+      const newPort = u.port + 7;
+      await js(`(() => { const i = document.querySelector('[data-au="port"]'); i.value = '${newPort}'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await wait(500);
+      u = await ui();
+      const naPorta = await httpRpc(newPort, u.token, { jsonrpc: '2.0', id: 4, method: 'ping' });
+      console.log('porta trocada:', u.port, '· status', naPorta.status, '·', u.status);
+      if (u.port !== newPort || naPorta.status !== 200) errors.push('troca de porta falhou');
+      const pontePorta = await c.call('get_project');
+      if (!pontePorta.json.clips.length) errors.push('ponte não acompanhou a porta nova');
+      await shot('04-porta-trocada.png');
       // segurança: pedido de página da web (com Origin) e sem chave são recusados
       const info = JSON.parse(fs.readFileSync(path.join(outDir, 'dados', 'automacao.json'), 'utf8'));
       const http = require('http');

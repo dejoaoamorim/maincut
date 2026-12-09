@@ -457,19 +457,25 @@
   };
 
   // ---------- menu Automação ----------
-  let st = { on: false, port: 0 };
+  // Modelo "endereço + porta + token": um interruptor liga o servidor MCP em 127.0.0.1:<porta>, e
+  // qualquer agente com MCP por HTTP se conecta mandando o token. Porta e token ficam no app.
+  let st = { on: false, port: 0, host: '127.0.0.1', token: '', url: '' };
+  let showToken = false;
   const pref = () => { try { return localStorage.getItem('mc.auto') === '1'; } catch (_) { return false; } };
   const setPref = (v) => { try { localStorage.setItem('mc.auto', v ? '1' : '0'); } catch (_) {} };
+  function badge() {
+    const b = document.getElementById('autoBadge');
+    if (b) b.classList.toggle('ready', !!st.on);
+  }
   async function turn(on) {
     st = await (on ? window.mc.autoStart() : window.mc.autoStop());
     setPref(on);
-    const b = document.getElementById('autoBadge');
-    if (b) b.classList.toggle('ready', st.on);
+    badge();
     render();
   }
   const fmtClock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   function logHtml() {
-    if (!activity.length) return '<p class="hint" style="margin:0">Nada ainda. Quando o Claude mexer no projeto, cada ação aparece aqui.</p>';
+    if (!activity.length) return '<p class="hint" style="margin:0">Nada ainda. Quando um agente mexer no projeto, cada ação aparece aqui.</p>';
     return activity.map((x) => `<div class="auto-log-row${x.ok ? '' : ' err'}"><span class="hint">${fmtClock(x.at)}</span><b>${MC.escape(x.tool)}</b><span class="auto-log-sum">${MC.escape(x.summary || '')}</span></div>`).join('');
   }
   function renderLog() { const l = document.getElementById('autoLog'); if (l) l.innerHTML = logHtml(); }
@@ -478,44 +484,85 @@
     if (!m) return;
     m.querySelector('.body').innerHTML = body();
   }
+  const help = (text) => `<span class="auto-help" title="${MC.escape(text)}">?</span>`;
+  function statusLine() {
+    if (st.error) return `<span class="auto-dot err"></span><span class="warn">${MC.escape(st.error)}</span>`;
+    if (st.on) return `<span class="auto-dot on"></span>Ligado: escutando em <b>${MC.escape(st.host)}:${st.activePort || st.port}</b>`;
+    return '<span class="auto-dot"></span>Desligado';
+  }
   function body() {
-    return `<p style="margin-top:0">O Claude pode editar o projeto aberto aqui: cortar, montar, colocar textos e GCs, gerar legendas, aplicar efeitos e exportar. Cada ação aparece na tela e pode ser desfeita com Ctrl+Z.</p>
-      <div class="row"><label style="width:auto;flex:1">Permitir que o Claude controle o maincut</label><label class="switch"><input type="checkbox" data-au="toggle" ${st.on ? 'checked' : ''}><span></span></label></div>
-      <p class="hint">${st.on ? `Ligada, só para este computador${st.port ? ` (porta ${st.port})` : ''}.` : 'Desligada.'}</p>
-      <div class="panel-sub">Conectar</div>
+    return `<div class="auto-head"><b>Agentes de IA (MCP)</b>${help('Liga um servidor MCP só neste computador. Agentes como o Claude se conectam pelo endereço e porta abaixo, usando o token como senha.')}<span style="flex:1"></span><label class="switch"><input type="checkbox" data-au="toggle" ${st.on ? 'checked' : ''}><span></span></label></div>
+      <div class="auto-status hint">${statusLine()}</div>
+      <p class="hint" style="margin-top:4px">Agentes de IA como o Claude se conectam por MCP: aponte o agente para o endereço abaixo com o token. Enquanto isto estiver ligado, eles editam o projeto aberto aqui: cortam, montam, colocam textos e GCs, geram legendas, aplicam efeitos e exportam. Cada ação aparece na tela e pode ser desfeita com Ctrl+Z.</p>
+      <div class="auto-label">Endereço${help('O servidor só aceita conexões deste computador (127.0.0.1). Troque a porta se outro programa já estiver usando a 47321.')}</div>
+      <div class="auto-field"><input class="auto-input" value="${MC.escape(st.host)}" readonly data-au-addr><span class="auto-sep">:</span><input class="auto-input auto-port" type="number" min="1024" max="65535" value="${st.port}" data-au="port" title="Porta"></div>
+      <div class="auto-label">Token${help('Senha que o agente manda a cada pedido (cabeçalho Authorization: Bearer <token>). Gere um novo se ele vazar: quem usava o antigo perde o acesso.')}</div>
+      <div class="auto-field"><input class="auto-input auto-token" type="${showToken ? 'text' : 'password'}" value="${MC.escape(st.token)}" readonly data-au-token>
+        <button class="icon auto-btn" data-au="reveal" title="${showToken ? 'Esconder' : 'Mostrar'} token">${MC_icon(showToken ? 'eyeOff' : 'eye', 14)}</button>
+        <button class="icon auto-btn" data-au="copy-token" title="Copiar token">${MC_icon('copy', 14)}</button>
+        <button class="auto-btn auto-new" data-au="new-token" title="Gerar um token novo">${MC_icon('refresh', 13)} Novo token</button></div>
+      <div class="panel-sub">Conectar um agente</div>
       <div class="auto-connect">
-        <button class="action-btn" data-au="desktop">${MC_icon('wand', 14)} Conectar ao Claude Desktop</button>
-        <button class="action-btn" data-au="code">${MC_icon('copy', 14)} Copiar comando do Claude Code</button>
+        <button class="action-btn" data-au="code" title="Copia o comando que conecta o Claude Code por HTTP (endereço, porta e token)">${MC_icon('copy', 14)} Claude Code</button>
+        <button class="action-btn" data-au="config" title="Copia a configuração MCP (JSON com endereço e token) para Cursor, VS Code e outros">${MC_icon('copy', 14)} Outros agentes (JSON)</button>
+        <button class="action-btn" data-au="desktop" title="Grava o maincut na configuração do Claude Desktop">${MC_icon('wand', 14)} Claude Desktop</button>
       </div>
-      <p class="hint" id="autoMsg">Depois de conectar, feche e abra o Claude Desktop. No Claude, peça por exemplo: <i>"no maincut, tire os silêncios do começo e coloque a tarja com o nome da entrevistada"</i>. Se o maincut estiver fechado, ele abre sozinho.</p>
+      <p class="hint" id="autoMsg">No Claude Code, cole o comando no terminal. Outros agentes com MCP por HTTP (Cursor, VS Code…) usam a configuração copiada. O Claude Desktop é conectado por uma ponte que acompanha a porta e o token sozinha e abre o maincut se ele estiver fechado. Depois peça, por exemplo: <i>"no maincut, tire os silêncios do começo e coloque a tarja com o nome da entrevistada"</i>.</p>
       <div class="panel-sub">O que o Claude fez</div>
       <div class="auto-log" id="autoLog">${logHtml()}</div>`;
   }
+  const say = (html) => { const m = document.getElementById('autoMsg'); if (m) m.innerHTML = html; };
   MC.openAutomation = async () => {
     st = await window.mc.autoStatus();
-    root.innerHTML = `<div class="modal" data-auto style="width:560px"><header>Automação<button class="icon" data-au="close">${MC_icon('x', 16)}</button></header><div class="body">${body()}</div></div>`;
+    root.innerHTML = `<div class="modal" data-auto style="width:600px"><header>Automação<button class="icon" data-au="close">${MC_icon('x', 16)}</button></header><div class="body">${body()}</div></div>`;
   };
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-au]');
     if (!b || !root.querySelector('[data-auto]')) return;
     const a = b.dataset.au;
     if (a === 'close') { root.innerHTML = ''; return; }
+    if (a === 'reveal') { showToken = !showToken; render(); return; }
+    if (a === 'copy-token') { await window.mc.copyText(st.token); say('<b>Token copiado.</b>'); return; }
+    if (a === 'new-token') {
+      st = await window.mc.autoNewToken();
+      render();
+      say('<b>Token novo gerado.</b> Agentes configurados com o token antigo param de funcionar até receberem o novo (copie o comando ou a configuração de novo). O Claude Desktop pega o novo sozinho.');
+      return;
+    }
     if (a === 'desktop') {
       if (!st.on) await turn(true);
+      if (!st.on) return;
       const r = await window.mc.autoConnectDesktop();
-      const msg = document.getElementById('autoMsg');
-      if (r.error) msg.innerHTML = `<span class="warn">${MC.escape(r.error)}</span>`;
-      else msg.innerHTML = r.installed
+      if (r.error) say(`<span class="warn">${MC.escape(r.error)}</span>`);
+      else say(r.installed
         ? '<b>Pronto.</b> Feche o Claude Desktop (também pela bandeja, perto do relógio) e abra de novo. O maincut aparece nas ferramentas do Claude.'
-        : '<b>Configuração gravada</b>, mas o Claude Desktop não parece instalado neste computador. Instale em claude.ai/download e abra: o maincut já vai estar lá.';
+        : '<b>Configuração gravada</b>, mas o Claude Desktop não parece instalado neste computador. Instale em claude.ai/download e abra: o maincut já vai estar lá.');
     }
     if (a === 'code') {
       if (!st.on) await turn(true);
+      if (!st.on) return;
       await window.mc.copyText(await window.mc.autoCodeCommand());
-      document.getElementById('autoMsg').innerHTML = '<b>Comando copiado.</b> Cole no terminal (PowerShell) e aperte Enter. Depois, no Claude Code, o maincut aparece em /mcp.';
+      say('<b>Comando copiado.</b> Cole no terminal (PowerShell) e aperte Enter. Depois, no Claude Code, o maincut aparece em /mcp. Se trocar a porta ou o token, rode o comando de novo (antes, <code>claude mcp remove maincut --scope user</code>).');
+    }
+    if (a === 'config') {
+      if (!st.on) await turn(true);
+      if (!st.on) return;
+      await window.mc.copyText(await window.mc.autoHttpConfig());
+      say('<b>Configuração copiada</b> (JSON com endereço e token). Cole na lista de servidores MCP do seu agente.');
     }
   });
-  root.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.au === 'toggle' && root.querySelector('[data-auto]')) turn(e.target.checked); });
+  root.addEventListener('change', async (e) => {
+    if (!root.querySelector('[data-auto]') || !e.target.dataset) return;
+    if (e.target.dataset.au === 'toggle') return turn(e.target.checked);
+    if (e.target.dataset.au === 'port') {
+      const r = await window.mc.autoSetPort(Number(e.target.value));
+      st = r;
+      badge();
+      render();
+      if (r.portError) say(`<span class="warn">${MC.escape(r.portError)}</span>`);
+      else if (r.on) say(`<b>Porta trocada para ${r.port}.</b> Agentes configurados com a porta antiga precisam do endereço novo (o Claude Desktop acompanha sozinho).`);
+    }
+  });
 
   // liga sozinha na abertura se ficou ligada da última vez
   if (pref()) turn(true).catch(() => {});

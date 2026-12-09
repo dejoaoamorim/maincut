@@ -1,18 +1,26 @@
 'use strict';
 /**
- * maincut — Automação: servidor MCP local (JSON-RPC por HTTP em 127.0.0.1).
- * As ferramentas moram na interface (src/js/automation.js), então o Claude mexe no projeto
+ * maincut — Automação: servidor MCP local (Streamable HTTP, JSON-RPC em http://127.0.0.1:<porta>/mcp).
+ * As ferramentas moram na interface (src/js/automation.js), então o agente mexe no projeto
  * que está aberto na tela, e cada ação pode ser desfeita com Ctrl+Z.
  *
- * Segurança: só escuta no próprio computador, exige a chave guardada em automacao.json e
- * recusa pedidos que venham de páginas da web (cabeçalho Origin).
+ * Como conectar: qualquer agente com MCP por HTTP aponta para o Endereço:Porta e manda o
+ * Token no cabeçalho "Authorization: Bearer <token>". Porta e token ficam em automacao.json
+ * (a porta pode ser trocada e o token renovado pela tela de Automação). O Claude Desktop, que
+ * só aceita MCP local por stdio, usa a ponte mcp-bridge.js, que lê esse mesmo arquivo.
+ *
+ * Segurança: só escuta no próprio computador, exige o token e recusa pedidos que venham de
+ * páginas da web (cabeçalho Origin).
  */
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
-const PREFERRED_PORT = 47321;
+const DEFAULT_PORT = 47321;
+const HOST = '127.0.0.1';
+const newTokenValue = () => crypto.randomBytes(16).toString('hex');
+const validPort = (p) => Number.isInteger(p) && p >= 1024 && p <= 65535;
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 function createAutomation({ app, getWin, version }) {
@@ -22,10 +30,17 @@ function createAutomation({ app, getWin, version }) {
   let server = null;
   let port = 0;
   let token = null;
-  try { token = JSON.parse(fs.readFileSync(infoFile, 'utf8')).token; } catch (_) { /* primeira vez */ }
-  if (!token || String(token).length < 32) token = crypto.randomBytes(24).toString('hex');
+  let prefPort = DEFAULT_PORT;
+  let lastError = null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(infoFile, 'utf8'));
+    token = saved.token;
+    if (validPort(saved.prefPort)) prefPort = saved.prefPort;
+  } catch (_) { /* primeira vez */ }
+  if (!token || String(token).length < 32) token = newTokenValue();
 
-  const writeInfo = () => fs.writeFileSync(infoFile, JSON.stringify({ port: server ? port : 0, token, pid: process.pid, version }, null, 1));
+  // port = porta ativa (0 = desligada; a ponte usa esta), prefPort = porta escolhida na tela
+  const writeInfo = () => fs.writeFileSync(infoFile, JSON.stringify({ host: HOST, port: server ? port : 0, prefPort, token, pid: process.pid, version }, null, 1));
 
   const exec = async (code) => {
     const win = getWin();
@@ -69,6 +84,12 @@ function createAutomation({ app, getWin, version }) {
     }
   }
 
+  function sameToken(header) {
+    const want = Buffer.from(`Bearer ${token}`);
+    const got = Buffer.from(String(header || ''));
+    return got.length === want.length && crypto.timingSafeEqual(got, want);
+  }
+
   function onRequest(req, res) {
     const send = (code, body) => {
       res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -76,7 +97,7 @@ function createAutomation({ app, getWin, version }) {
     };
     // páginas da web mandam Origin: ninguém de fora do computador conversa com o maincut
     if (req.headers.origin) return send(403, { error: 'origem não permitida' });
-    if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'chave inválida' });
+    if (!sameToken(req.headers.authorization)) return send(401, { error: 'token inválido' });
     if (req.url.split('?')[0] !== '/mcp') return send(404, { error: 'não encontrado' });
     if (req.method !== 'POST') return send(405, { error: 'use POST' });
     let body = '';
@@ -93,14 +114,25 @@ function createAutomation({ app, getWin, version }) {
     });
   }
 
+  /** Liga na porta escolhida. Se ela estiver ocupada, fica desligada e explica (não troca de porta
+   *  sozinha, senão os agentes configurados com o endereço antigo perdem a conexão). */
   async function start() {
     if (server) return status();
-    const tryListen = (p) => new Promise((resolve, reject) => {
-      const s = http.createServer(onRequest);
-      s.once('error', reject);
-      s.listen(p, '127.0.0.1', () => resolve(s));
-    });
-    try { server = await tryListen(PREFERRED_PORT); } catch (_) { server = await tryListen(0); }
+    lastError = null;
+    try {
+      server = await new Promise((resolve, reject) => {
+        const s = http.createServer(onRequest);
+        s.once('error', reject);
+        s.listen(prefPort, HOST, () => resolve(s));
+      });
+    } catch (err) {
+      server = null;
+      lastError = err.code === 'EADDRINUSE'
+        ? `A porta ${prefPort} já está em uso por outro programa. Escolha outra porta.`
+        : `Não foi possível ligar na porta ${prefPort}: ${err.message}`;
+      try { writeInfo(); } catch (_) {}
+      return status();
+    }
     port = server.address().port;
     writeInfo();
     // lista de ferramentas guardada: a ponte responde mesmo com o maincut fechado
@@ -108,12 +140,34 @@ function createAutomation({ app, getWin, version }) {
     return status();
   }
   function stop() {
-    if (server) { server.close(); server = null; }
+    if (server) { server.close(); if (server.closeAllConnections) server.closeAllConnections(); server = null; }
     port = 0;
+    lastError = null;
     try { writeInfo(); } catch (_) {}
     return status();
   }
-  function status() { return { on: !!server, port, infoFile }; }
+  /** Troca a porta (e religa nela, se estava ligada). */
+  async function setPort(p) {
+    const n = Number(p);
+    if (!validPort(n)) return { ...status(), portError: 'A porta precisa ser um número entre 1024 e 65535.' };
+    if (n === prefPort && (server || !lastError)) return status();
+    const wasOn = !!server;
+    prefPort = n;
+    if (wasOn) { stop(); return start(); }
+    lastError = null;
+    writeInfo();
+    return status();
+  }
+  /** Gera um token novo: quem usava o antigo perde o acesso. */
+  function newToken() {
+    token = newTokenValue();
+    writeInfo();
+    return status();
+  }
+  const url = () => `http://${HOST}:${prefPort}/mcp`;
+  function status() {
+    return { on: !!server, host: HOST, port: prefPort, activePort: server ? port : 0, token, url: url(), error: lastError, infoFile };
+  }
 
   /** Comando que o Claude Desktop/Code usa para chamar a ponte (o próprio maincut.exe em modo Node). */
   function bridgeCommand() {
@@ -137,13 +191,16 @@ function createAutomation({ app, getWin, version }) {
     fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
     return { ok: true, file, installed };
   }
+  /** Claude Code fala MCP por HTTP direto: endereço, porta e token. */
   function claudeCodeCommand() {
-    const b = bridgeCommand();
-    const q = (s) => `"${s}"`;
-    return `claude mcp add maincut --scope user -e ELECTRON_RUN_AS_NODE=1 -- ${q(b.command)} ${b.args.map(q).join(' ')}`;
+    return `claude mcp add --transport http --scope user maincut ${url()} --header "Authorization: Bearer ${token}"`;
+  }
+  /** Configuração genérica para outros agentes com MCP por HTTP (Cursor, VS Code, etc.). */
+  function httpConfig() {
+    return JSON.stringify({ mcpServers: { maincut: { type: 'http', url: url(), headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
   }
 
-  return { start, stop, status, connectClaudeDesktop, claudeCodeCommand, bridgeCommand, claudeDesktopConfigPath, handle };
+  return { start, stop, status, setPort, newToken, connectClaudeDesktop, claudeCodeCommand, httpConfig, bridgeCommand, claudeDesktopConfigPath, handle };
 }
 
 module.exports = { createAutomation };

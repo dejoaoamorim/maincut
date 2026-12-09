@@ -412,6 +412,26 @@ textarea.text-input.small { min-height: 34px; }
 @keyframes autoPulse { 50% { opacity: 0.35; } }
 .auto-connect { display: flex; gap: 8px; }
 .auto-connect .action-btn { flex: 1; margin: 0; }
+/* Automação: interruptor, endereço:porta e token */
+.auto-head { display: flex; align-items: center; gap: 6px; }
+.auto-status { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.auto-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; flex: 0 0 8px; }
+.auto-dot.on { background: #3ecf8e; }
+.auto-dot.err { background: #ff6b6b; }
+.auto-help { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); color: var(--muted); font-size: 9px; margin-left: 6px; cursor: help; }
+.auto-label { display: flex; align-items: center; margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--text); }
+.auto-field { display: flex; align-items: center; gap: 6px; }
+.auto-input { flex: 1; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.auto-input:focus { outline: none; border-color: var(--brand-hi); }
+.auto-input[readonly] { color: var(--muted); }
+.auto-token[readonly] { color: var(--text); }
+.auto-sep { color: var(--muted); }
+.auto-port { flex: 0 0 90px; }
+.auto-btn { height: 28px; min-width: 28px; padding: 0 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; }
+.auto-btn:hover { border-color: var(--brand-hi); }
+.auto-new { white-space: nowrap; }
+.modal[data-auto] .body { max-height: calc(100vh - 110px); overflow: auto; padding-bottom: 16px; }
+.modal[data-auto] .auto-log { max-height: 170px; }
 .auto-log { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); display: flex; flex-direction: column; gap: 4px; }
 .auto-log-row { display: flex; gap: 8px; font-size: 12px; align-items: baseline; }
 .auto-log-row b { font-weight: 600; color: var(--text); }

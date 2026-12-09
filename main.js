@@ -77,6 +77,9 @@ const auto = () => automation || (automation = createAutomation({ app, getWin: (
 ipcMain.handle('auto:status', () => auto().status());
 ipcMain.handle('auto:start', () => auto().start());
 ipcMain.handle('auto:stop', () => auto().stop());
+ipcMain.handle('auto:set-port', (_e, p) => auto().setPort(p));
+ipcMain.handle('auto:new-token', () => auto().newToken());
+ipcMain.handle('auto:http-config', () => auto().httpConfig());
 ipcMain.handle('auto:connect-desktop', () => { try { return auto().connectClaudeDesktop(); } catch (err) { return { error: err.message }; } });
 ipcMain.handle('auto:code-command', () => auto().claudeCodeCommand());
 ipcMain.handle('auto:copy', (_e, text) => { require('electron').clipboard.writeText(String(text || '')); return true; });

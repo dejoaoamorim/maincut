@@ -1,5 +1,8 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.7.3**
+- Automação no modelo endereço + porta + token: um interruptor liga o servidor MCP em 127.0.0.1, a porta pode ser trocada e o token pode ser mostrado, copiado ou renovado (o antigo deixa de valer na hora). O Claude Code e outros agentes com MCP por HTTP (Cursor, VS Code…) se conectam direto pelo endereço com o token; o Claude Desktop continua pela ponte, que acompanha porta e token sozinha
+
 **Novidades da 0.7.2**
 - O menu Sobre e a busca de atualização mostram a versão certa (na 0.7.1 o app ainda se apresentava como 0.7.0 e oferecia a própria 0.7.1 de novo)
 
