@@ -12,7 +12,7 @@ O instalador do maincut leva junto, ou baixa na primeira vez que são usados, os
 | --- | --- | --- | --- |
 | Electron 33 (com Chromium e Node.js) | janela e interface | MIT (Chromium: BSD e outras; os avisos vão em `LICENSE.electron.txt` e `LICENSES.chromium.html`, na pasta de instalação) | https://github.com/electron/electron |
 | FFmpeg 6.1.1 (`ffmpeg.exe`, via `ffmpeg-static` 5.3) | leitura, prévia e exportação de vídeo e áudio | GPL v3 (compilado com `--enable-gpl --enable-version3`) | binário: https://www.gyan.dev/ffmpeg/builds/ · código-fonte: https://ffmpeg.org/releases/ffmpeg-6.1.1.tar.xz · pacote: https://github.com/eugeneware/ffmpeg-static |
-| FFprobe (`ffprobe.exe`, via `ffprobe-static` 3.1) | leitura dos dados dos arquivos | GPL v3 (compilado com `--enable-gpl --enable-version3`); o pacote npm é MIT | https://github.com/joshwnj/ffprobe-static · código-fonte: https://ffmpeg.org/download.html |
+| FFprobe 4.0.2 (`ffprobe.exe`, via `ffprobe-static` 3.1) | leitura dos dados dos arquivos | GPL v3 (compilado com `--enable-gpl --enable-version3`); o pacote npm é MIT | https://github.com/joshwnj/ffprobe-static · código-fonte: https://ffmpeg.org/releases/ffmpeg-4.0.2.tar.xz |
 | sherpa-onnx (`sherpa-onnx-node` 2.0) | legendas automáticas e separação de voz | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime (dentro do sherpa-onnx) | roda os modelos de IA | MIT | https://github.com/microsoft/onnxruntime |
 | tar 7 e dependências (minipass, chownr, yallist, minizlib, fs-minipass) | descompactar os modelos baixados | BlueOak-1.0.0, MIT e ISC | https://github.com/isaacs/node-tar |
