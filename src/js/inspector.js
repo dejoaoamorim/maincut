@@ -55,6 +55,8 @@
     bgOpacity: { get: (c) => (c.text.bgOpacity == null ? 1 : c.text.bgOpacity) * 100, set: (c, v) => (c.text.bgOpacity = v / 100), fmt: pct, min: 0, max: 100, step: 1 },
     bgRadius: { get: (c) => MC.textBgBox(c.text).radius, set: (c, v) => (c.text.bgRadius = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 120, step: 1 },
     bgPadX: { get: (c) => MC.textBgBox(c.text).padX, set: (c, v) => (c.text.bgPadX = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 300, step: 1 },
+    boxW: { get: (c) => c.text.boxW || 0, set: (c, v) => (c.text.boxW = Math.max(20, v)), fmt: (v) => Math.round(v), min: 20, max: 3000, step: 1 },
+    boxH: { get: (c) => c.text.boxH || 0, set: (c, v) => (c.text.boxH = Math.max(0, v)), fmt: (v) => (v > 0 ? Math.round(v) : 'auto'), min: 0, max: 2000, step: 1 },
     bgPadY: { get: (c) => MC.textBgBox(c.text).padY, set: (c, v) => (c.text.bgPadY = Math.max(0, v)), fmt: (v) => Math.round(v), min: 0, max: 200, step: 1 },
   };
 
@@ -454,6 +456,12 @@
         <div class="row"><label>Alinhamento</label><div class="btn-group">
           ${['left', 'center', 'right'].map((a) => `<button data-act="align:${a}" class="${t.align === a ? 'active' : ''}">${MC_icon('align' + a[0].toUpperCase() + a.slice(1), 15)}</button>`).join('')}
         </div></div></div>
+      <div class="section"><h4>Caixa do texto</h4>
+        ${t.boxW > 0 ? `${slider('boxW', 'Largura', c)}${slider('boxH', 'Altura', c)}
+        <p class="hint">O texto quebra linha sozinho dentro da largura da caixa. Na prévia, arraste as alças das laterais, de cima e de baixo.</p>
+        <button class="action-btn" data-act="textBox:off">Voltar ao tamanho automático</button>`
+        : `<p class="hint">Tamanho automático: a caixa acompanha o texto. Arraste as alças das laterais, de cima ou de baixo na prévia para escolher a largura e a altura; o texto quebra linha dentro dela.</p>
+        <button class="action-btn" data-act="textBox:on">Prender a largura atual</button>`}</div>
       <div class="section"><h4>Contorno e sombra</h4>
         <div class="row"><label>Cor do contorno</label><input type="color" data-text="stroke" value="${t.stroke}"></div>
         ${slider('strokeWidth', 'Espessura', c)}
@@ -792,6 +800,18 @@
       case 'bold': MC.edit(() => { c.text.bold = !c.text.bold; }); break;
       case 'italic': MC.edit(() => { c.text.italic = !c.text.italic; }); break;
       case 'align': MC.edit(() => { c.text.align = arg; }); break;
+      case 'textBox': {
+        // liga/desliga a caixa com largura fixa (a âncora mantém o texto no lugar)
+        const cv = MC.state.project.canvas;
+        const ctxm = document.createElement('canvas').getContext('2d');
+        MC.edit(() => {
+          if (arg === 'on') {
+            const b = MC.graphicBox(ctxm, c, (1080 * cv.w) / cv.h, 1080);
+            c.text.boxW = Math.ceil((b.w / (c.transform.scale || 1)) * 10) / 10;
+          } else { delete c.text.boxW; delete c.text.boxH; }
+        });
+        break;
+      }
       case 'anchor': {
         // mantém o texto no mesmo lugar ao trocar a âncora
         const old = c.text.anchor || '';

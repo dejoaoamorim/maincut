@@ -606,6 +606,17 @@
       const hs = Math.max(8, W / 110);
       ctx.fillStyle = '#fff';
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) ctx.fillRect((x * selBox.w) / 2 - hs / 2, (y * selBox.h) / 2 - hs / 2, hs, hs);
+      // texto: alças nas laterais, em cima e embaixo definem a largura e a altura da caixa
+      if (boxHandlesFor(selBox)) {
+        ctx.strokeStyle = '#1f6fe0';
+        ctx.lineWidth = Math.max(1, W / 900);
+        for (const [x, y] of SIDE_HANDLES) {
+          const hw = x ? hs * 0.6 : hs * 1.6, hh = x ? hs * 1.6 : hs * 0.6;
+          const px = (x * selBox.w) / 2 - hw / 2, py = (y * selBox.h) / 2 - hh / 2;
+          ctx.fillRect(px, py, hw, hh);
+          ctx.strokeRect(px, py, hw, hh);
+        }
+      }
       ctx.restore();
     }
     drawAreaOverlay();
@@ -697,6 +708,74 @@
   MC.on('change', () => { needsDraw = true; cleanup(); });
   MC.on('project', () => { layout(); cleanup(); });
   MC.on('proxy', () => { needsDraw = true; });
+
+  // ---------- caixa do texto (largura e altura com quebra de linha) ----------
+  const SIDE_HANDLES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  /** O clipe da moldura é um texto solto (fora da edição de grupo)? */
+  function boxHandlesFor(box) {
+    if (!box || box.layerId) return null;
+    const clip = MC.clipById(box.clipId);
+    return clip && clip.type === 'text' && !clip.subtitle ? clip : null;
+  }
+  /** Alça lateral sob o ponto: [sx, sy] (sx = ±1 largura, sy = ±1 altura) ou null. */
+  function sideHandleAt(pt, box) {
+    if (!boxHandlesFor(box)) return null;
+    const l = local(pt, box), hs = Math.max(12, W / 70);
+    const ex = Math.abs(Math.abs(l.x) - box.w / 2), ey = Math.abs(Math.abs(l.y) - box.h / 2);
+    const corner = Math.hypot(ex, ey); // distância até o canto mais perto (lá fica a escala)
+    const cand = [];
+    // a faixa da alça fica quase toda do lado de fora: clicar dentro de um texto baixinho ainda move
+    if (ex < hs && Math.abs(l.x) > box.w / 2 - hs / 3 && Math.abs(l.y) <= box.h / 2 + hs) cand.push({ d: Math.hypot(ex, l.y), side: [Math.sign(l.x) || 1, 0] });
+    if (ey < hs && Math.abs(l.y) > box.h / 2 - hs / 3 && Math.abs(l.x) <= box.w / 2 + hs) cand.push({ d: Math.hypot(l.x, ey), side: [0, Math.sign(l.y) || 1] });
+    if (!cand.length) return null;
+    cand.sort((p, q) => p.d - q.d);
+    // caixa baixinha: vale a alça mais perto do ponto (canto ou meio da borda)
+    if (corner < hs && corner <= cand[0].d) return null;
+    return cand[0].side;
+  }
+  /**
+   * Arrasta uma alça lateral do texto: muda text.boxW / text.boxH (pixels da referência de 1080,
+   * antes da escala) e mantém parada a borda oposta.
+   */
+  function startBoxResize(e, pt, clip, side) {
+    MC.pause();
+    canvas.setPointerCapture(e.pointerId);
+    const b0 = boxOf(clip);
+    const sc = MC.propValue(clip, 'scale') || 1;
+    const k = H / 1080 * sc; // pixels da tela por unidade da caixa
+    const rad = b0.rad || 0, cs = Math.cos(rad), sn = Math.sin(rad);
+    const [sx, sy] = side;
+    // borda que fica parada (centro dela, na tela)
+    const fixed = { x: b0.cx - (sx * cs - sy * sn) * (sx ? b0.w : b0.h) / 2, y: b0.cy - (sx * sn + sy * cs) * (sx ? b0.w : b0.h) / 2 };
+    const minW = Math.max(20, clip.text.size * 0.8);
+    const move = (ev) => {
+      const q = toCanvas(ev), l = local(q, b0), l0 = local(pt, b0);
+      MC.live(() => {
+        if (sx) {
+          const w = MC.clamp(b0.w + sx * (l.x - l0.x), minW * k, W * 4);
+          clip.text.boxW = Math.ceil((w / k) * 10) / 10;
+        } else {
+          if (!(clip.text.boxW > 0)) clip.text.boxW = Math.ceil((b0.w / k) * 10) / 10; // altura só faz sentido com a largura presa
+          const h = Math.max(1, b0.h + sy * (l.y - l0.y));
+          clip.text.boxH = Math.round((h / k) * 10) / 10;
+        }
+        // reposiciona: a borda oposta continua no mesmo lugar
+        const b = boxOf(clip);
+        const half = (sx ? b.w : b.h) / 2;
+        const cx = fixed.x + (sx * cs - sy * sn) * half, cy = fixed.y + (sx * sn + sy * cs) * half;
+        MC.setProp(clip, 'x', MC.propValue(clip, 'x') + (cx - b.cx) / W);
+        MC.setProp(clip, 'y', MC.propValue(clip, 'y') + (cy - b.cy) / H);
+      });
+    };
+    const up = () => {
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', up);
+      needsDraw = true;
+      MC.endEdit();
+    };
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+  }
 
   // ---------- mover e redimensionar na prévia ----------
   function toCanvas(e) {
@@ -796,6 +875,8 @@
     if (areaPointerDown(e, pt)) return;
     let mode = 'move';
     let clip = null;
+    const side = selBox && !MC.state.groupEdit && sideHandleAt(pt, selBox);
+    if (side) { startBoxResize(e, pt, boxHandlesFor(selBox), side); return; }
     if (selBox) {
       const l = local(pt, selBox);
       const hs = Math.max(12, W / 70);
@@ -889,7 +970,9 @@
     let cursor = 'default';
     if (selBox) {
       const l = local(pt, selBox), hs = Math.max(12, W / 70);
-      if (Math.abs(Math.abs(l.x) - selBox.w / 2) < hs && Math.abs(Math.abs(l.y) - selBox.h / 2) < hs) cursor = 'nwse-resize';
+      const side = !MC.state.groupEdit && sideHandleAt(pt, selBox);
+      if (side) cursor = side[0] ? 'ew-resize' : 'ns-resize';
+      else if (Math.abs(Math.abs(l.x) - selBox.w / 2) < hs && Math.abs(Math.abs(l.y) - selBox.h / 2) < hs) cursor = 'nwse-resize';
       else if (Math.abs(l.x) <= selBox.w / 2 && Math.abs(l.y) <= selBox.h / 2) cursor = 'move';
     }
     canvas.style.cursor = cursor;

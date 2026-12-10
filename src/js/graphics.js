@@ -96,16 +96,49 @@
     fontAsked.add(spec);
     return document.fonts.load(spec).then(() => MC.redraw && MC.redraw()).catch(() => {});
   }
+  /**
+   * Quebra cada parágrafo em linhas que cabem em maxW (pixels). Quebra entre palavras;
+   * uma palavra sozinha maior que a largura é cortada por letras.
+   */
+  function wrapLines(c, paragraphs, maxW) {
+    const out = [];
+    for (const para of paragraphs) {
+      const words = para.split(/ +/);
+      let line = '';
+      for (let word of words) {
+        const tryLine = line ? line + ' ' + word : word;
+        if (!line || c.measureText(tryLine).width <= maxW) {
+          if (line || c.measureText(word).width <= maxW) { line = tryLine; continue; }
+        } else {
+          out.push(line);
+          line = '';
+          if (c.measureText(word).width <= maxW) { line = word; continue; }
+        }
+        // palavra maior que a caixa: corta por letras
+        for (const ch of Array.from(word)) {
+          if (line && c.measureText(line + ch).width > maxW) { out.push(line); line = ch; } else line += ch;
+        }
+      }
+      out.push(line);
+    }
+    return out;
+  }
+  MC.wrapTextLines = wrapLines;
   function measureText(c, item, Hd) {
     const tx = item.text, s = Hd / REF_H;
     ensureFont(tx);
     c.font = textFont(tx, s);
-    const lines = MC.applyCase(tx.content, tx.case).split('\n');
-    const lineH = tx.size * s * 1.2;
-    const widths = lines.map((l) => c.measureText(l || ' ').width);
     const bb = MC.textBgBox(tx);
     const padX = tx.bg ? bb.padX * s : 0, padY = tx.bg ? bb.padY * s : 0;
-    return { lines, lineH, widths, w: Math.max(...widths, 1) + padX * 2, h: lines.length * lineH + padY * 2, pad: padX, padY, radius: bb.radius * s, s };
+    const paragraphs = MC.applyCase(tx.content, tx.case).split('\n');
+    // caixa com largura definida (alças da prévia): o texto quebra linha dentro dela
+    const boxW = tx.boxW > 0 ? tx.boxW * s : 0;
+    const lines = boxW ? wrapLines(c, paragraphs, Math.max(1, boxW - padX * 2)) : paragraphs;
+    const lineH = tx.size * s * 1.2;
+    const widths = lines.map((l) => c.measureText(l || ' ').width);
+    const textH = lines.length * lineH + padY * 2;
+    const h = tx.boxH > 0 ? Math.max(textH, tx.boxH * s) : textH;
+    return { lines, lineH, widths, w: boxW || Math.max(...widths, 1) + padX * 2, h, pad: padX, padY, radius: bb.radius * s, s };
   }
   function roundRect(c, x, y, w, h, r) {
     r = Math.max(0, Math.min(r, w / 2, h / 2));

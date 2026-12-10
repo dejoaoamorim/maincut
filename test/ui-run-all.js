@@ -68,6 +68,7 @@ function suite() {
     ['ui-09-proxy', [M('4k.mp4')]],
     ['ui-09-keyframes', []],
     ['ui-09-tracks', []],
+    ['ui-09-textbox', []],
     ['ui-10-export', []],
   ];
 }

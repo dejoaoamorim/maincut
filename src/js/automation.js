@@ -154,7 +154,7 @@
     clip_id: str('ID do clipe'), start: nr('Novo início na timeline'), length: nr('Nova duração'), in_point: nr('Começo dentro do arquivo'), track_id: str('Mover para esta trilha'),
     speed: nr('Velocidade 0,25 a 4'), volume: nr('Volume 0 a 2 (1 = 100%)'), muted: bool('Silenciar'), fade_in: nr('Fade de entrada (s)'), fade_out: nr('Fade de saída (s)'),
     transform: obj('{ x, y (0..1), scale, rotation (graus), fit: "fit"|"fill" }'),
-    text: obj('Para textos: { content, font, size, color, bold, italic, strokeWidth, stroke, bg, bgColor }'),
+    text: obj('Para textos: { content, font, size, color, bold, italic, strokeWidth, stroke, bg, bgColor, boxW, boxH } (boxW/boxH: largura/altura da caixa em pixels de 1080p; com boxW o texto quebra linha)'),
     effects: obj('Efeitos de imagem: brightness, contrast, saturation, exposure, temperature, tint, sharpen, vignette, blur, grain (-100..100 ou 0..100), filter ("pb", "sepia", "quente", "frio", "vintage", "cinema" ou "")'),
     transition: obj('Transição no começo do clipe: { type: "fade"|"black"|"white"|"zoomIn"|"zoomOut"|"zoomBlur"|"slide"|"push"|"wipe"|"none", dur }'),
   }, ['clip_id'], (a) => {
@@ -176,7 +176,7 @@
         if (a.transform.fit) c.transform.fit = a.transform.fit === 'fill' ? 'fill' : 'fit';
       }
       if (a.text && c.type === 'text') {
-        for (const [k, v] of Object.entries(a.text)) if (k in MC.defaultText() || ['case', 'anchor'].includes(k)) c.text[k] = v;
+        for (const [k, v] of Object.entries(a.text)) if (k in MC.defaultText() || ['case', 'anchor', 'boxW', 'boxH'].includes(k)) c.text[k] = v;
       }
       if (a.effects && (c.type === 'video' || c.type === 'image')) {
         c.adjust = FX().normAdjust(c.adjust);

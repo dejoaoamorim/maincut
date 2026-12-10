@@ -1,6 +1,7 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
 **Novidades da 0.7.3**
+- Caixa de texto com quebra de linha: com o texto selecionado, arraste as alças das laterais, de cima ou de baixo na prévia para escolher a largura e a altura da caixa; a frase quebra linha sozinha dentro dela (na exportação também). Os cantos continuam mudando a escala
 - Timeline: arrastar um vídeo ou texto acima da trilha mais alta cria o Vídeo 2 (ou Texto 2) sozinho; arrastar um áudio abaixo da última trilha de áudio cria o Áudio 2
 - Cadeado nas trilhas, ao lado do olho: a trilha bloqueada fica listrada e opaca, e os clipes dela não se mexem, não são cortados nem selecionados, e nada novo entra nela
 - Automação no modelo endereço + porta + token: um interruptor liga o servidor MCP em 127.0.0.1, a porta pode ser trocada e o token pode ser mostrado, copiado ou renovado (o antigo deixa de valer na hora). O Claude Code e outros agentes com MCP por HTTP (Cursor, VS Code…) se conectam direto pelo endereço com o token; o Claude Desktop continua pela ponte, que acompanha porta e token sozinha
