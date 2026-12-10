@@ -31,3 +31,8 @@ O FFmpeg e o FFprobe rodam como programas separados: o maincut só os chama pela
 ## Fontes
 
 Montserrat, Roboto, Open Sans, Lato, Poppins, Inter, Merriweather, Libre Baskerville e Playfair Display vão embutidas em `src/assets/fonts`, sob a **SIL Open Font License 1.1**. O texto da licença de cada família está ao lado dos arquivos (`*-OFL.txt`).
+
+## Código-fonte
+
+- **maincut:** https://github.com/dejoaoamorim/maincut. Cada versão publicada tem o código daquela versão na própria página de versões (Releases).
+- **FFmpeg e FFprobe:** cada versão publicada do maincut leva, na mesma página de versões, o código-fonte do FFmpeg usado nos dois binários (`ffmpeg-<versão>.tar.xz`) e o arquivo `ffmpeg-LEIA-ME.txt`, com a versão e a configuração de compilação de cada um.

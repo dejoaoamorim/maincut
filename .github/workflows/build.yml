@@ -77,6 +77,34 @@ jobs:
           path: dist/*.exe
           retention-days: 30
 
+      # GPLv3: o instalador leva o ffmpeg.exe e o ffprobe.exe, então o código-fonte deles
+      # vai na mesma página de versões. A versão é lida dos próprios binários.
+      - name: Juntar o código-fonte do FFmpeg (GPL)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-fonte
+          info=dist-fonte/ffmpeg-LEIA-ME.txt
+          {
+            echo "O maincut chama o FFmpeg e o FFprobe como programas separados. Os dois são distribuídos"
+            echo "sob a GNU GPL versão 3, sem alteração, e o código-fonte deles está nesta mesma página."
+            echo "As bibliotecas embutidas em cada binário aparecem na linha 'configuration' abaixo."
+            echo "Binário do FFmpeg: https://www.gyan.dev/ffmpeg/builds/ (via ffmpeg-static)"
+            echo "Binário do FFprobe: via ffprobe-static (https://github.com/joshwnj/ffprobe-static)"
+            echo
+          } > "$info"
+          for bin in node_modules/ffmpeg-static/ffmpeg.exe node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe; do
+            out=$("$bin" -hide_banner -version 2>&1 || true)
+            printf '== %s ==\n%s\n\n' "$(basename "$bin")" "$out" >> "$info"
+            ver=$(printf '%s\n' "$out" | sed -nE '1s/^ff[a-z]+ version n?([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')
+            if [ -z "$ver" ]; then echo "::error::Não consegui ler a versão de $bin: $(printf '%s' "$out" | head -1)"; exit 1; fi
+            arq="dist-fonte/ffmpeg-$ver.tar.xz"
+            [ -f "$arq" ] || curl -fsSL --retry 4 -o "$arq" "https://ffmpeg.org/releases/ffmpeg-$ver.tar.xz"
+            echo "$(basename "$bin"): FFmpeg $ver -> $(basename "$arq")"
+          done
+          ls -la dist-fonte
+
       - name: Publicar na página de versões
         if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
         uses: softprops/action-gh-release@v2
@@ -84,5 +112,7 @@ jobs:
           tag_name: ${{ inputs.versao != '' && format('v{0}', inputs.versao) || github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: maincut ${{ inputs.versao != '' && inputs.versao || github.ref_name }}
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist-fonte/*
           body_path: .github/release-notes.md
