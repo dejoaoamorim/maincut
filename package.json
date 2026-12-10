@@ -5,7 +5,7 @@
   "description": "maincut — editor de vídeo rápido e intuitivo para Windows",
   "main": "main.js",
   "author": "João Amorim",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "private": true,
   "scripts": {
     "start": "electron .",
@@ -29,7 +29,7 @@
   "build": {
     "appId": "br.com.maincut.app",
     "productName": "maincut",
-    "copyright": "maincut",
+    "copyright": "Copyright (C) 2026 João Pedro Amorim",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -83,6 +83,14 @@
         "filter": [
           "*.onnx"
         ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
       }
     ]
   }

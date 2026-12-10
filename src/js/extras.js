@@ -146,6 +146,10 @@
         <div id="updBox"></div>
         <p class="hint" style="margin-top:14px">Editor de vídeo rápido e intuitivo para Windows. Funciona offline, sem marca d'água e sem limite de tamanho.</p>
         <p class="hint">Desenvolvido por <b>João Pedro Amorim</b> e <b>Claude</b> (Anthropic).</p>
+        <p class="hint about-legal">Software livre sob a licença GNU GPL versão 3. Sem garantia.
+          <button class="link-btn" data-ab="legal" data-kind="license">Licença</button> ·
+          <button class="link-btn" data-ab="legal" data-kind="notices">Avisos de terceiros</button> ·
+          <button class="link-btn" data-ab="legal" data-kind="source">Código-fonte</button></p>
         <div class="about-sep"></div>
         <b>Suporte</b>
         <p class="hint" style="margin:4px 0 0">Precisa de ajuda? Deixe o seu e-mail que entraremos em contato.</p>
@@ -162,6 +166,7 @@
     if (b.dataset.ab === 'updGet') downloadUpdate();
     if (b.dataset.ab === 'updInstall') installUpdate();
     if (b.dataset.ab === 'send') sendSupport(b);
+    if (b.dataset.ab === 'legal') window.mc.openLegal(b.dataset.kind);
   });
   root.addEventListener('keydown', (e) => { if (e.target.id === 'supportEmail' && e.key === 'Enter') root.querySelector('[data-ab="send"]').click(); });
 

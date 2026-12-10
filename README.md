@@ -89,3 +89,11 @@ engine/                  FFmpeg e montagem da exportação
 src/                     interface (prévia, timeline, painéis, exportação)
 test/                    teste do motor e teste da interface
 ```
+
+## Licença
+
+O maincut é software livre, distribuído sob a **GNU General Public License, versão 3** (`GPL-3.0-only`). Você pode usar, estudar, modificar e redistribuir, desde que as versões modificadas também saiam sob a GPLv3 e com o código-fonte. O texto completo está em [LICENSE](LICENSE).
+
+Copyright (C) 2026 João Pedro Amorim.
+
+O FFmpeg, o sherpa-onnx, os modelos de IA, as fontes e as outras peças de terceiros seguem com as suas próprias licenças, todas compatíveis com a GPLv3. A lista com licença e origem de cada uma está em [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). O instalador leva os dois arquivos, e o menu **Sobre** abre a licença, os avisos e a página do código-fonte.

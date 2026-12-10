@@ -149,6 +149,19 @@ ipcMain.handle('support:mail', (_e, email) => {
   return shell.openExternal(`mailto:${SUPPORT_EMAIL}?${q}`);
 });
 
+// Licença (GPLv3), avisos de terceiros e código-fonte, abertos pelo Sobre.
+// O arquivo local vai junto no instalador (extraResources); se faltar, abre a página no GitHub.
+const REPO_URL = 'https://github.com/dejoaoamorim/maincut';
+ipcMain.handle('app:legal', async (_e, kind) => {
+  const docs = { license: ['LICENSE.txt', 'LICENSE'], notices: ['THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-NOTICES.md'] };
+  if (kind === 'source') return shell.openExternal(REPO_URL);
+  const doc = docs[kind];
+  if (!doc) return false;
+  const local = app.isPackaged ? path.join(process.resourcesPath, doc[0]) : path.join(__dirname, doc[1]);
+  if (fs.existsSync(local) && !(await shell.openPath(local))) return true;
+  return shell.openExternal(`${REPO_URL}/blob/main/${doc[1]}`);
+});
+
 ipcMain.handle('dialog:open-media', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Importar mídia', properties: ['openFile', 'multiSelections'], filters: MEDIA_FILTERS });
   return r.canceled ? [] : r.filePaths;

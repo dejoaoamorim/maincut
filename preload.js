@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('mc', {
   version: () => invoke('app:version'),
   supportRequest: (email, version) => invoke('support:request', email, version),
   supportMail: (email) => invoke('support:mail', email),
+  openLegal: (kind) => invoke('app:legal', kind),
   encoders: () => invoke('export:encoders'),
   chooseExport: (name, format) => invoke('export:choose', name, format),
   runExport: (payload) => invoke('export:run', payload),

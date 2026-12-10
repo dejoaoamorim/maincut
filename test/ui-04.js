@@ -93,6 +93,11 @@ app.on('browser-window-created', (_e, win) => {
       const pkgVersion = require('../package.json').version;
       const aboutText = await js(`document.getElementById('modalRoot').innerText`);
       if (!aboutText.includes('Versão ' + pkgVersion)) errors.push(`Sobre não mostra "Versão ${pkgVersion}": ${aboutText.slice(0, 120)}`);
+      // licença: o Sobre cita a GPLv3 e tem os três links (licença, avisos de terceiros, código-fonte)
+      if (!/GNU GPL versão 3/.test(aboutText)) errors.push('Sobre não cita a licença GPLv3');
+      const legal = await js(`[...document.querySelectorAll('#aboutModal [data-ab="legal"]')].map((b) => b.dataset.kind).join(',')`);
+      if (legal !== 'license,notices,source') errors.push('links da licença no Sobre: ' + legal);
+      if (await js(`window.mc.openLegal('nada')`) !== false) errors.push('app:legal aceitou um tipo desconhecido');
       await js(`MC.openShortcuts()`);
       await wait(200);
       await js(`document.querySelector('[data-key="selectAll"]').click()`);
