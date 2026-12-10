@@ -444,7 +444,36 @@ function videoEncoderArgs(encoder, quality) {
   }
 }
 
-const api = { buildExport, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
+/**
+ * Estimativa do tamanho do arquivo exportado, em bytes. O x264/NVENC trabalham por qualidade
+ * constante (CRF/CQ), então o tamanho real depende do conteúdo: aqui vai uma média para vídeo
+ * comum (entrevista, reportagem). `factor` corrige pela experiência das exportações anteriores.
+ */
+function estimateSize({ W, H, fps = 30, format = 'mp4', quality = 'alta', encoder = 'libx264', duration = 0, factor = 1 }) {
+  const secs = Math.max(0, Number(duration) || 0);
+  const audioKbps = { mp3: 190, wav: 1536, webm: 160 }[format] || 192;
+  let videoKbps = 0;
+  if (format !== 'mp3' && format !== 'wav') {
+    // kbps em 1080p a 30 fps; a taxa cresce menos que o número de pixels
+    const base = format === 'webm' ? 3000 : ({ alta: 5000, media: 3200, leve: 2000 }[quality] || 5000);
+    const px = Math.max(1, (W || 1920) * (H || 1080)) / (1920 * 1080);
+    const enc = format === 'webm' ? 1 : ({ h264_nvenc: 1.3, h264_qsv: 1.2, h264_amf: 1.3 }[encoder] || 1);
+    videoKbps = base * Math.pow(px, 0.75) * Math.pow((fps || 30) / 30, 0.5) * enc * (factor > 0 ? factor : 1);
+  }
+  return Math.round(((videoKbps + audioKbps) * 1000 / 8) * secs * 1.01); // +1% do contêiner
+}
+
+/** "≈ 450 MB", "≈ 1,2 GB" (padrão brasileiro, base 1024 como o Windows mostra). */
+function formatSize(bytes, approx = true) {
+  const pre = approx ? '≈ ' : '';
+  const mb = bytes / 1048576;
+  if (mb < 1) return approx ? 'menos de 1 MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  if (mb < 1024) return pre + (mb < 10 ? mb.toFixed(1).replace('.', ',') : String(Math.round(mb))) + ' MB';
+  const gb = mb / 1024;
+  return pre + (gb < 10 ? gb.toFixed(1) : String(Math.round(gb))).replace('.', ',') + ' GB';
+}
+
+const api = { buildExport, estimateSize, formatSize, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCEngine = api; // a interface usa as mesmas contas na prévia
 })();

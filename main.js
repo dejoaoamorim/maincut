@@ -342,7 +342,9 @@ ipcMain.handle('export:run', async (_e, payload) => {
   });
   try {
     await currentExport.done;
-    return { output: opts.output, seconds: (Date.now() - started) / 1000 };
+    let bytes = 0;
+    try { bytes = fs.statSync(opts.output).size; } catch (_) {}
+    return { output: opts.output, seconds: (Date.now() - started) / 1000, bytes };
   } catch (err) {
     return { error: err.message, details: err.details || '', cancelled: !!err.cancelled };
   } finally {

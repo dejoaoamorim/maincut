@@ -39,6 +39,28 @@
     return `${W} × ${H}`;
   }
 
+  // correção aprendida: tamanho real / estimado das últimas exportações, por formato e placa
+  const FACTOR_KEY = 'mc.exportSizeFactor';
+  const factors = (() => {
+    try { return JSON.parse(localStorage.getItem(FACTOR_KEY) || '{}'); } catch (_) { return {}; }
+  })();
+  const resolvedEncoder = () => (opt.encoder === 'auto' ? (encoders || ['libx264'])[0] : opt.encoder);
+  const factorKey = (format, encoder) => format + '|' + (format === 'mp4' || format === 'mov' ? encoder : '');
+  function rawEstimate(o = {}) {
+    const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
+    return MCEngine.estimateSize({ W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: resolvedEncoder(), duration: MC.duration(), ...o });
+  }
+  function estimateLabel() {
+    const f = factors[factorKey(opt.format, resolvedEncoder())] || 1;
+    return MCEngine.formatSize(rawEstimate({ factor: f }));
+  }
+  function learnFactor(key, raw, bytes) {
+    if (!(raw > 0) || !(bytes > 0) || MC.duration() < 10) return; // vídeos curtos demais distorcem a conta
+    const r = Math.min(3, Math.max(0.2, bytes / raw));
+    factors[key] = factors[key] ? factors[key] * 0.6 + r * 0.4 : r;
+    try { localStorage.setItem(FACTOR_KEY, JSON.stringify(factors)); } catch (_) {}
+  }
+
   function form() {
     const isAudio = opt.format === 'mp3' || opt.format === 'wav';
     const encOpts = (encoders || ['libx264']).map((e) => `<option value="${e}" ${opt.encoder === e ? 'selected' : ''}>${ENC_LABEL[e] || e}</option>`).join('');
@@ -65,7 +87,7 @@
           ${[24, 25, 30, 60].map((v) => `<option value="${v}" ${opt.fps === v ? 'selected' : ''}>${v} fps</option>`).join('')}</select></div>
         ${opt.format === 'webm' ? '' : `<div class="row"><label>Processar com</label><select data-o="encoder">
           <option value="auto" ${opt.encoder === 'auto' ? 'selected' : ''}>Automático (mais rápido disponível)</option>${encOpts}</select></div>`}`}
-        <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(MC.duration())}. Sem marca d'água.</p>
+        <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(MC.duration())}. <span title="Estimativa: o tamanho real depende do conteúdo do vídeo e fica mais preciso a cada exportação.">Tamanho estimado: <b id="estLbl">${estimateLabel()}</b>.</span> Sem marca d'água.</p>
       </div>
       <footer><button class="secondary" data-x="close">Cancelar</button><button class="primary" data-x="go">${MC_icon('download', 16)} Exportar</button></footer>
     </div>`;
@@ -80,6 +102,8 @@
     if (k === 'format') form();
     const sl = document.getElementById('sizeLbl');
     if (sl) sl.textContent = sizeLabel();
+    const el = document.getElementById('estLbl');
+    if (el) el.textContent = estimateLabel();
   });
 
   root.addEventListener('click', (e) => {
@@ -93,7 +117,7 @@
     }
     const x = e.target.closest('[data-x]');
     if (!x) return;
-    if (x.dataset.x === 'close') close();
+    if (x.dataset.x === 'close' || x.dataset.x === 'done') close();
     if (x.dataset.x === 'go') run();
     if (x.dataset.x === 'cancel') window.mc.cancelExport();
     if (x.dataset.x === 'open') { window.mc.openFile(x.dataset.file); close(); }
@@ -111,7 +135,7 @@
     const { W, H } = MCEngine.outputSize(p.canvas, opt.res);
     root.innerHTML = `<div class="modal"><header>Preparando…</header><div class="body"><p class="hint" id="prepMsg">Desenhando textos e GCs…</p><div class="progress"><div id="prepBar"></div></div></div></div>`;
     const textImages = await MC.prepareGraphics(p, W, H, opt.fps, (pr) => { const b = document.getElementById('prepBar'); if (b) b.style.width = (pr * 100).toFixed(0) + '%'; });
-    const encoder = opt.encoder === 'auto' ? (encoders || ['libx264'])[0] : opt.encoder;
+    const encoder = resolvedEncoder();
 
     root.innerHTML = `<div class="modal"><header>Exportando…</header><div class="body">
       <div class="hint">${MC.escape(output.split(/[\\/]/).pop())}</div>
@@ -149,6 +173,7 @@
       opt.encoder = 'auto';
       return runRetry(output, W, H, textImages);
     }
+    learnFactor(factorKey(opt.format, encoder), rawEstimate({ encoder }), res.bytes);
     showResult(res, output);
     return res;
   }
@@ -160,6 +185,7 @@
     });
     const res = await window.mc.runExport({ project: MC.clone(S.project), opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: 'libx264', output }, textImages });
     off();
+    learnFactor(factorKey(opt.format, 'libx264'), rawEstimate({ encoder: 'libx264' }), res.bytes);
     showResult(res, output);
     return res;
   }
@@ -173,9 +199,10 @@
       return;
     }
     root.innerHTML = `<div class="modal"><header>Pronto!</header><div class="body">
-      <p>O arquivo foi exportado em ${Math.max(1, Math.round(res.seconds))} s.</p>
+      <p>O arquivo foi exportado em ${Math.max(1, Math.round(res.seconds))} s${res.bytes ? ` e ficou com <b>${MCEngine.formatSize(res.bytes, false)}</b>` : ''}.</p>
       <p class="hint">${MC.escape(output)}</p></div>
-      <footer><button class="secondary" data-x="folder" data-file="${MC.escape(output)}">Mostrar na pasta</button>
+      <footer><button class="secondary" data-x="done">Fechar</button>
+      <button class="secondary" data-x="folder" data-file="${MC.escape(output)}">Mostrar na pasta</button>
       <button class="primary" data-x="open" data-file="${MC.escape(output)}">Abrir</button></footer></div>`;
   }
 
