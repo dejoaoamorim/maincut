@@ -92,10 +92,14 @@ function stripCount(duration) {
 async function thumbStrip(file, duration, count = stripCount(duration)) {
   const cols = Math.min(count, 12);
   const rows = Math.ceil(count / cols);
-  const out = path.join(WORK_DIR, hashName(file, `grid${count}x${cols}`) + '.jpg');
+  const out = path.join(WORK_DIR, hashName(file, `gridk${count}x${cols}`) + '.jpg');
   if (!fs.existsSync(out)) {
+    // só os quadros-chave são decodificados: num vídeo longo isso é 10 a 30 vezes mais rápido
+    // que decodificar tudo, e para miniaturas a cada ~2 s a diferença não aparece. O tpad repete
+    // o último quadro-chave até o fim, para a grade fechar mesmo com quadros-chave espaçados.
+    const pad = `tpad=stop_mode=clone:stop_duration=${Math.max(1, Math.ceil(duration || 0))},`;
     const fpsExpr = duration > 0 ? `fps=${(count / duration).toFixed(6)},` : '';
-    await run(FFMPEG, ['-hide_banner', '-y', '-i', file, '-an', '-sn', '-vf', `${fpsExpr}scale=-2:90,tile=${cols}x${rows}`, '-frames:v', '1', '-q:v', '5', out], { timeout: 300000 });
+    await run(FFMPEG, ['-hide_banner', '-y', '-skip_frame', 'nokey', '-i', file, '-an', '-sn', '-vf', `scale=-2:90,${pad}${fpsExpr}tile=${cols}x${rows}`, '-frames:v', '1', '-q:v', '5', out], { timeout: 300000 });
   }
   return { path: out, count, cols, rows };
 }

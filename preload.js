@@ -6,8 +6,8 @@ const invoke = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
 contextBridge.exposeInMainWorld('mc', {
   openMediaDialog: () => invoke('dialog:open-media'),
   probe: (file) => invoke('media:probe', file),
-  visuals: (file, type, duration) => invoke('media:visuals', file, type, duration),
-  proxy: (file) => invoke('media:proxy', file),
+  visuals: (file, type, duration, part) => invoke('media:visuals', file, type, duration, part),
+  proxy: (file, opts) => invoke('media:proxy', file, opts),
   proxyCancel: (file) => invoke('media:proxy-cancel', file),
   proxyClear: () => invoke('media:proxy-clear'),
   mediaExists: (files) => invoke('media:exists', files),

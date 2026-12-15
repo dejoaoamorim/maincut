@@ -48,6 +48,8 @@ MC.state = {
   visuals: {}, // mediaId -> { strip, wave } (cache, não vai para o arquivo)
   missing: new Set(),
   useProxies: (() => { try { return localStorage.getItem('mc.useProxies') !== '0'; } catch (_) { return true; } })(),
+  // 'auto': proxy só para vídeo pesado (4K, HEVC, 10 bits...); 'all': para qualquer vídeo
+  proxyMode: (() => { try { return localStorage.getItem('mc.proxyMode') === 'all' ? 'all' : 'auto'; } catch (_) { return 'auto'; } })(),
   previewQuality: (() => { try { return Number(localStorage.getItem('mc.previewQuality')) || 1; } catch (_) { return 1; } })(),
 };
 

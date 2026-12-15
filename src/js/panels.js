@@ -65,12 +65,22 @@
   async function loadVisuals(media) {
     if (MC.state.missing.has(media.id)) return;
     if (media.type === 'video') loadProxy(media);
-    try {
-      const v = await window.mc.visuals(media.path, media.type, media.duration);
-      S.visuals[media.id] = v;
-      MC.emit('visuals');
-      if (current === 'media') renderPanel();
-    } catch (_) { /* segue sem miniatura */ }
+    // miniaturas e onda vêm em paralelo, e cada parte aparece assim que fica pronta;
+    // enquanto isso o cartão e o clipe mostram "Carregando…"
+    const vis = (S.visuals[media.id] = Object.assign(S.visuals[media.id] || {}, { loading: true }));
+    MC.emit('visuals');
+    if (current === 'media') renderPanel();
+    const parts = media.type === 'image' ? [undefined] : media.type === 'audio' ? ['audio'] : ['thumbs', 'audio'];
+    let left = parts.length;
+    await Promise.all(parts.map((part) => window.mc.visuals(media.path, media.type, media.duration, part)
+      .then((v) => { if (S.visuals[media.id] === vis) Object.assign(vis, v); })
+      .catch(() => { /* segue sem miniatura */ })
+      .finally(() => {
+        if (S.visuals[media.id] !== vis) return; // projeto trocado no meio
+        if (--left === 0) delete vis.loading;
+        MC.emit('visuals');
+        if (current === 'media') renderPanel();
+      })));
   }
 
   // ---------- proxies (cópia leve para a prévia; a exportação usa o original) ----------
@@ -88,12 +98,13 @@
     if (media.alpha) return; // GIF convertido já é leve
     const file = media.path;
     if (proxies[file]) return;
-    const e = (proxies[file] = { state: 'checking', p: 0, file: null });
-    window.mc.proxy(file).then((r) => {
+    const all = MC.state.proxyMode === 'all';
+    const e = (proxies[file] = { state: 'checking', p: 0, file: null, all });
+    window.mc.proxy(file, { all }).then((r) => {
       if (proxies[file] !== e) return;
       if (r && r.path) { e.state = 'ready'; e.file = r.path; e.p = 1; }
       else if (r && r.skip) e.state = 'skip';
-      else if (r && r.cancelled) delete proxies[file];
+      else if (r && r.cancelled) { delete proxies[file]; if (e.recheck) loadProxy(media); }
       else e.state = 'error';
       MC.emit('proxy');
       if (current === 'media') renderPanel();
@@ -110,10 +121,33 @@
     window.mc.proxyCancel();
     for (const k of Object.keys(proxies)) if (proxies[k].state !== 'ready') delete proxies[k];
   };
+  /**
+   * Troca entre "só vídeos pesados" e "todos os vídeos". Em "todos", gera a cópia dos vídeos
+   * que antes não precisavam; ao voltar para "automático", para as cópias que ainda não terminaram
+   * (as prontas continuam valendo).
+   */
+  MC.setProxyMode = (mode) => {
+    S.proxyMode = mode === 'all' ? 'all' : 'auto';
+    try { localStorage.setItem('mc.proxyMode', S.proxyMode); } catch (_) {}
+    for (const m of S.project.media) {
+      if (m.type !== 'video' || m.alpha || S.missing.has(m.id)) continue;
+      const e = proxies[m.path];
+      if (S.proxyMode === 'all' && (!e || e.state === 'skip')) { delete proxies[m.path]; loadProxy(m); }
+      else if (S.proxyMode === 'auto' && e && e.all && (e.state === 'loading' || e.state === 'checking')) {
+        // depois de parar, confere de novo pelo critério automático (vídeo pesado continua com proxy)
+        e.recheck = true;
+        window.mc.proxyCancel(m.path);
+      }
+    }
+    MC.emit('proxy');
+    if (current === 'media') renderPanel();
+  };
   function proxyBadge(m) {
     if (m.type !== 'video') return '';
     const e = proxies[m.path];
     if (!e) return '';
+    if (e.state === 'checking') return '<span class="proxy-tag busy" title="Conferindo se este vídeo precisa de uma cópia leve para a prévia.">Proxy…</span>';
+    if (e.state === 'skip') return '<span class="proxy-tag none" title="Este vídeo já é leve para a prévia (até Full HD, H.264), então a prévia usa o arquivo original. Para gerar proxy mesmo assim, escolha Todos ao lado de Proxy, embaixo da prévia.">Original</span>';
     if (e.state === 'loading') return `<span class="proxy-tag busy" title="Gerando uma cópia leve para a prévia ficar fluida. A exportação usa o arquivo original.">Proxy ${Math.round(e.p * 100)}%</span>`;
     if (e.state === 'ready') return `<span class="proxy-tag${MC.state.useProxies ? '' : ' off'}" title="${MC.state.useProxies ? 'A prévia usa uma cópia leve deste vídeo. A exportação usa o arquivo original.' : 'Proxy pronto, mas desligado na prévia.'}">Proxy</span>`;
     if (e.state === 'error') return '<span class="proxy-tag err" title="Não foi possível gerar a cópia leve. A prévia usa o arquivo original.">Sem proxy</span>';
@@ -135,6 +169,7 @@
         const wide = g.fw / g.fh >= 16 / 9;
         thumb = `<div class="thumb"><div class="frame" style="${wide ? 'width:100%' : 'height:100%'};aspect-ratio:${g.fw.toFixed(2)}/${g.fh.toFixed(2)};background-image:url('${MC.fileUrl(v.strip)}');background-size:${g.cols * 100}% ${g.rows * 100}%;background-position:${pos(col, g.cols)} ${pos(row, g.rows)}"></div></div>`;
       } else if (v.strip) thumb = `<div class="thumb" style="background-image:url('${MC.fileUrl(v.strip)}');background-size:${m.type === 'video' ? '1000% 100%' : 'cover'};background-position:${m.type === 'video' ? '22% 0' : 'center'}"></div>`;
+      else if (v.loading) thumb = `<div class="thumb loading-vis" title="Gerando as miniaturas. O vídeo já pode ser usado na timeline e na prévia.">${MC_icon(m.type === 'image' ? 'image' : 'video', 22)}<span>Carregando…</span></div>`;
       else thumb = `<div class="thumb">${MC_icon(m.type === 'image' ? 'image' : 'video', 26)}</div>`;
       const dur = m.type === 'image' ? 'Imagem' : MC.fmtTime(m.duration, false);
       const missing = S.missing.has(m.id) ? `<div class="missing">Arquivo não encontrado<br>clique para localizar</div>` : '';

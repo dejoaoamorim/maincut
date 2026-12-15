@@ -77,8 +77,10 @@ function next() {
  *  - { path } quando a cópia está pronta (na hora, se já existe no cache);
  *  - { skip: true } se o arquivo não precisa de proxy.
  * onProgress(0..1) acompanha a geração.
+ * Com opts.all, gera a cópia para qualquer vídeo, mesmo os que já são leves (opção "Todos os vídeos").
  */
-async function request(file, onProgress) {
+const ALL_REASON = 'opção Proxy para todos os vídeos';
+async function request(file, onProgress, opts = {}) {
   const out = proxyPath(file);
   if (fs.existsSync(out)) return { path: out };
   if (jobs.has(file)) {
@@ -87,9 +89,10 @@ async function request(file, onProgress) {
     return j.promise;
   }
   const info = await ff.probe(file);
-  const reason = proxyReason(info);
+  let reason = proxyReason(info);
+  if (!reason && opts.all && info && info.type === 'video' && !info.alpha) reason = ALL_REASON;
   if (!reason) return { skip: true };
-  if (jobs.has(file)) return request(file, onProgress); // outro pedido chegou durante o probe
+  if (jobs.has(file)) return request(file, onProgress, opts); // outro pedido chegou durante o probe
 
   const job = { listeners: onProgress ? [onProgress] : [], run: null, cancelled: false };
   job.promise = new Promise((resolve, reject) => {
@@ -142,4 +145,4 @@ function clearCache() {
   return bytes;
 }
 
-module.exports = { proxyReason, proxyPath, proxyArgs, request, cancel, clearCache, PROXY_DIR };
+module.exports = { ALL_REASON, proxyReason, proxyPath, proxyArgs, request, cancel, clearCache, PROXY_DIR };

@@ -179,9 +179,11 @@ ipcMain.handle('media:probe', async (_e, file) => {
   return { ...info, path: file, name: path.basename(file) };
 });
 
-ipcMain.handle('media:visuals', async (_e, file, type, duration) => {
+// part: 'thumbs' (miniaturas), 'audio' (onda e picos) ou nada (tudo). A tela pede as duas
+// partes ao mesmo tempo, e cada uma aparece assim que fica pronta.
+ipcMain.handle('media:visuals', async (_e, file, type, duration, part) => {
   const out = {};
-  try {
+  if (part !== 'audio') try {
     if (type === 'video') {
       const g = await ff.thumbStrip(file, duration);
       const size = nativeImage.createFromPath(g.path).getSize();
@@ -191,20 +193,23 @@ ipcMain.handle('media:visuals', async (_e, file, type, duration) => {
     }
     if (type === 'image') out.strip = file;
   } catch (_) { /* sem miniaturas, segue */ }
-  try {
-    if (type === 'audio' || type === 'video') out.wave = await ff.waveform(file);
-  } catch (_) { /* vídeo sem áudio */ }
-  try {
-    if (type === 'audio' || type === 'video') out.peaks = await ff.peaks(file);
-  } catch (_) { /* sem picos: a timeline usa a imagem da onda */ }
+  if (part !== 'thumbs' && (type === 'audio' || type === 'video')) {
+    // onda e picos em paralelo (cada um lê o áudio uma vez)
+    const [wave, pk] = await Promise.all([
+      ff.waveform(file).catch(() => null), // vídeo sem áudio
+      ff.peaks(file).catch(() => null), // sem picos: a timeline usa a imagem da onda
+    ]);
+    if (wave) out.wave = wave;
+    if (pk) out.peaks = pk;
+  }
   return out;
 });
 
 // ---------- proxies: cópia leve do vídeo para a prévia (a exportação usa o original) ----------
 const proxy = require('./engine/proxy');
-ipcMain.handle('media:proxy', async (_e, file) => {
+ipcMain.handle('media:proxy', async (_e, file, opts) => {
   try {
-    return await proxy.request(file, (p) => { if (win) win.webContents.send('proxy:progress', { file, p }); });
+    return await proxy.request(file, (p) => { if (win) win.webContents.send('proxy:progress', { file, p }); }, { all: !!(opts && opts.all) });
   } catch (err) {
     return { error: err.message, cancelled: !!err.cancelled };
   }

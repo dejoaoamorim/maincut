@@ -63,9 +63,13 @@
           <span id="rateBadge" title="Velocidade da reprodução (J diminui, L aumenta, K pausa)"></span>
         </div>
         <div class="transport-right">
-          <label class="proxy-toggle" title="Proxy: a prévia toca uma cópia leve dos vídeos 4K e de celular, gerada em segundo plano. A exportação sempre usa o arquivo original.">
+          <label class="proxy-toggle" title="Proxy: a prévia toca uma cópia leve dos vídeos, gerada em segundo plano. Em Só pesados, só 4K, HEVC, 10 bits e afins ganham a cópia; em Todos os vídeos, qualquer vídeo ganha. A exportação sempre usa o arquivo original.">
             <input type="checkbox" id="useProxies"> Proxy
           </label>
+          <select id="proxyMode" class="proxy-mode" title="Para quais vídeos gerar a cópia leve da prévia. A exportação sempre usa o arquivo original.">
+            <option value="auto">Só pesados</option>
+            <option value="all">Todos</option>
+          </select>
           <select id="previewQuality" title="Qualidade da prévia: menor fica mais leve e não muda o arquivo exportado">
             <option value="1">Total</option>
             <option value="0.5">Metade</option>

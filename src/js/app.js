@@ -340,6 +340,9 @@
     MC.emit('proxy');
     MC.emit('project');
   });
+  const pxMode = document.getElementById('proxyMode');
+  pxMode.value = S.proxyMode;
+  pxMode.addEventListener('change', () => { MC.setProxyMode(pxMode.value); pxMode.blur(); });
 
   // ---------- início ----------
   showName();

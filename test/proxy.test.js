@@ -42,6 +42,23 @@ async function main() {
   // leve: não gera nada
   const skip = await proxy.request(F('leve.mp4'));
   assert.deepStrictEqual(skip, { skip: true });
+  // opção "Todos os vídeos": o leve também ganha cópia
+  const forced = await proxy.request(F('leve.mp4'), null, { all: true });
+  assert.ok(forced.path && fs.existsSync(forced.path), 'proxy do vídeo leve com a opção Todos');
+  assert.strictEqual(forced.reason, proxy.ALL_REASON);
+  const fp = await ff.probe(forced.path);
+  assert.deepStrictEqual([fp.width, fp.height], [1280, 720], 'vídeo já em 720p não aumenta');
+  fs.rmSync(forced.path, { force: true });
+  // imagem nunca ganha proxy, nem com a opção
+  sh(['-f', 'lavfi', '-i', 'color=c=red:s=320x240', '-frames:v', '1', F('img.png')]);
+  assert.deepStrictEqual(await proxy.request(F('img.png'), null, { all: true }), { skip: true });
+
+  // miniaturas da timeline (só quadros-chave): grade completa no formato do vídeo
+  const strip = await ff.thumbStrip(F('leve.mp4'), 2, 12);
+  assert.ok(fs.existsSync(strip.path), 'grade de miniaturas criada');
+  const sp0 = await ff.probe(strip.path);
+  assert.strictEqual(sp0.height, 90, 'uma linha de 90 px');
+  assert.strictEqual(sp0.width, 160 * 12, '12 quadros 16:9');
 
   // 4K: cópia 1280x720, mesma duração, com áudio; pedido repetido usa o mesmo trabalho
   let last = 0;

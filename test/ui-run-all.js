@@ -66,6 +66,7 @@ function suite() {
     ['ui-09-autosave descartar', ['descartar']],
     ['ui-09-autosave travar', ['travar']],
     ['ui-09-proxy', [M('4k.mp4')]],
+    ['ui-09-import', [M('vertical-100s.mp4')]],
     ['ui-09-keyframes', []],
     ['ui-09-tracks', []],
     ['ui-09-textbox', []],

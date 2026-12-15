@@ -93,7 +93,10 @@
       inner += `<div class="kf-mark${here ? ' here' : ''}" data-kft="${kt}" style="left:${px(kt).toFixed(1)}px" title="Keyframe em ${MC.fmtTime(kt)} — clique para ir até ele"></div>`;
     }
     if (MCKeys.has(clip)) badges.push('keyframes');
-    return `<div class="clip ${clip.type}${sel}${muted}${waveBelow ? ' has-wave' : ''}" data-id="${clip.id}" style="${style}">${inner}
+    // miniaturas ou onda ainda sendo geradas: o clipe já funciona, só falta o desenho
+    const visLoading = vis.loading && ((clip.type === 'video' && !vis.strip) || (clip.type === 'audio' && !vis.peaks && !vis.wave));
+    if (visLoading) badges.push('carregando miniaturas…');
+    return `<div class="clip ${clip.type}${sel}${muted}${waveBelow ? ' has-wave' : ''}${visLoading ? ' loading-vis' : ''}" data-id="${clip.id}" style="${style}">${inner}
       <div class="label">${label}${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>
       <div class="handle l" data-edge="l"></div><div class="handle r" data-edge="r"></div></div>`;
   }
