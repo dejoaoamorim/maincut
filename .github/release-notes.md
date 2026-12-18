@@ -1,5 +1,14 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.7.6**
+- Excluir e fechar espaço (ripple delete): botão direito num clipe apaga e puxa o resto da trilha para a esquerda; botão direito no buraco entre dois trechos mostra "Fechar espaço". Atalho Shift+Delete
+- Vários clipes selecionados (Ctrl+clique ou retângulo) sobem ou descem de trilha juntos, mesmo estando em trilhas diferentes; se faltar trilha em cima, o maincut cria um novo Vídeo
+- Volume até 400% para áudios muito baixos, e a prévia agora toca o ganho de verdade (antes parava em 100%)
+
+**Novidades da 0.7.5**
+- Importação mais rápida: miniaturas cerca de 10x mais rápidas, com "Carregando…" no cartão e no clipe enquanto ficam prontas
+- Proxy: opção "Todos" para gerar cópia leve de todos os vídeos (além de "Só pesados"); vídeos leves sem proxy mostram o selo "Original"
+
 **Novidades da 0.7.4**
 - Caixa de texto com quebra de linha: com o texto selecionado, arraste as alças das laterais, de cima ou de baixo na prévia para escolher a largura e a altura da caixa; a frase quebra linha sozinha dentro dela (na exportação também). Os cantos continuam mudando a escala
 - Exportar: tamanho estimado do arquivo (≈ MB/GB) ao lado da duração, que muda com formato, resolução, qualidade e quadros/s e fica mais preciso a cada exportação
