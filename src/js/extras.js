@@ -25,6 +25,7 @@
     { id: 'toEnd', label: 'Ir para o fim', group: 'Reprodução', def: 'End' },
     { id: 'split', label: 'Dividir no cursor', group: 'Edição', def: 'C' },
     { id: 'delete', label: 'Excluir', group: 'Edição', def: 'Delete' },
+    { id: 'rippleDelete', label: 'Excluir e fechar espaço', group: 'Edição', def: 'Shift+Delete' },
     { id: 'copy', label: 'Copiar clipes', group: 'Edição', def: 'Ctrl+C' },
     { id: 'paste', label: 'Colar clipes no cursor', group: 'Edição', def: 'Ctrl+V' },
     { id: 'duplicate', label: 'Duplicar', group: 'Edição', def: 'Ctrl+D' },

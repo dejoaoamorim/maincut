@@ -24,7 +24,7 @@
     contrast: { get: (c) => c.adjust.contrast, set: (c, v) => (c.adjust.contrast = v), fmt: sign, min: -100, max: 100, step: 1 },
     saturation: { get: (c) => c.adjust.saturation, set: (c, v) => (c.adjust.saturation = v), fmt: sign, min: -100, max: 100, step: 1 },
     blur: { get: (c) => c.adjust.blur, set: (c, v) => (c.adjust.blur = v), fmt: (v) => Math.round(v), min: 0, max: 40, step: 1 },
-    volume: { get: (c) => MC.propValue(c, 'volume') * 100, set: (c, v) => MC.setProp(c, 'volume', v / 100), fmt: pct, min: 0, max: 200, step: 1 },
+    volume: { get: (c) => MC.propValue(c, 'volume') * 100, set: (c, v) => MC.setProp(c, 'volume', v / 100), fmt: pct, min: 0, max: 400, step: 1 },
     fadeIn: { get: (c) => c.audio.fadeIn, set: (c, v) => (c.audio.fadeIn = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
     fadeOut: { get: (c) => c.audio.fadeOut, set: (c, v) => (c.audio.fadeOut = Math.min(v, c.length)), fmt: (v) => v.toFixed(1) + 's', min: 0, max: 5, step: 0.1 },
     exposure: { get: (c) => c.adjust.exposure || 0, set: (c, v) => (c.adjust.exposure = v), fmt: sign, min: -100, max: 100, step: 1 },

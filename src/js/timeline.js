@@ -44,7 +44,7 @@
     const waveBelow = clip.type === 'video' && media && media.hasAudio;
     // a onda cresce ou encolhe com o volume (a imagem usa escala de raiz quadrada) e some nos fades
     const au = clip.audio || {};
-    const gain = Math.sqrt(MC.clamp(au.volume == null ? 1 : au.volume, 0, 2));
+    const gain = Math.sqrt(MC.clamp(au.volume == null ? 1 : au.volume, 0, 4));
     const cw = Math.max(4, px(clip.length));
     const fi = Math.min(cw, px(au.fadeIn || 0)), fo = Math.min(cw, px(au.fadeOut || 0));
     const fadeMask = fi > 0.5 || fo > 0.5 ? `-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 ${fi.toFixed(1)}px,#000 ${(cw - fo).toFixed(1)}px,transparent ${cw}px);` : '';
@@ -181,7 +181,7 @@
   /** Nível (0..1, já com volume e fades) de cada barra. */
   function barLevels(clip, pk, j0, j1) {
     const au = clip.audio || {};
-    const vol = MC.clamp(au.volume == null ? 1 : au.volume, 0, 2);
+    const vol = MC.clamp(au.volume == null ? 1 : au.volume, 0, 4);
     const speed = clip.speed || 1, inP = clip.inPoint || 0;
     const data = pk.data, rate = pk.rate;
     const out = new Float32Array(Math.max(0, j1 - j0));
@@ -419,6 +419,8 @@
       S.project.tracks = S.project.tracks.filter((t) => t !== newTrack);
       newTrack = null;
     };
+    // vários clipes: todos sobem ou descem o mesmo número de trilhas (só os do tipo do clipe arrastado)
+    const multi = single ? null : multiTrackMover(clip, orig, kind, e.clientY);
     const move = (ev) => {
       if (!started && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - e.clientY) < 3) return;
       if (!started) { started = true; MC.beginEdit(); }
@@ -445,7 +447,7 @@
           if (!newTrack) newTrack = MC.addTrack(S.project, kind);
           clip.trackId = newTrack.id;
         }
-      }
+      } else multi.move(ev.clientY);
       MC.emit('change', { live: true });
     };
     const up = () => {
@@ -454,6 +456,7 @@
       showSnap(null);
       if (!started) return;
       if (newTrack && !S.project.clips.some((c) => c.trackId === newTrack.id)) dropNewTrack();
+      if (multi) multi.dropUnused();
       // sem sobreposição na mesma trilha: se encostar, volta ao lugar
       const bad = moving.some((c) => MC.overlaps(c.trackId, c.start, c.start + c.length, ignore));
       if (bad) {
@@ -465,6 +468,7 @@
         } else {
           for (const o of orig) { o.c.start = o.start; o.c.trackId = o.trackId; }
         }
+        if (multi) multi.dropUnused();
         if (newTrack && !S.project.clips.some((c) => c.trackId === newTrack.id)) dropNewTrack();
         MC.toast('Não há espaço livre ali na trilha.');
       }
@@ -472,6 +476,52 @@
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+  }
+
+  /**
+   * Arraste de vários clipes entre trilhas. As trilhas do tipo ficam numa fila (de cima para baixo);
+   * o clipe arrastado diz quantas posições todos andam. Vídeo e texto que passam da trilha mais alta
+   * (ou áudio da mais baixa) ganham trilhas novas, que somem se ficarem vazias.
+   */
+  function multiTrackMover(main, orig, kind, startY) {
+    const base = S.project.tracks.filter((t) => t.kind === kind).map((t) => t.id);
+    const up = kind !== 'audio'; // vídeo e texto crescem para cima, áudio para baixo
+    const created = []; // trilhas novas, da mais próxima para a mais distante
+    const mine = orig.filter((o) => MC.trackKindFor(o.c.type) === kind).map((o) => ({ o, idx: base.indexOf(o.trackId) }));
+    const idxMin = Math.min(...mine.map((m) => m.idx)), idxMax = Math.max(...mine.map((m) => m.idx));
+    // posição na fila: as trilhas novas ficam antes da 0 (vídeo/texto) ou depois da última (áudio)
+    const idOf = (i) => (i >= 0 && i < base.length ? base[i] : up ? created[-i - 1] : created[i - base.length]);
+    const needFor = (d) => (up ? Math.max(0, -(idxMin + d)) : Math.max(0, idxMax + d - (base.length - 1)));
+    // trilhas novas que não são mais usadas somem (das mais distantes para as mais próximas)
+    const dropUnused = (keep = 0) => {
+      while (created.length > keep) {
+        const id = created[created.length - 1];
+        if (S.project.clips.some((c) => c.trackId === id)) break;
+        S.project.tracks = S.project.tracks.filter((t) => t.id !== id);
+        created.pop();
+      }
+    };
+    let delta = 0;
+    const apply = (d) => {
+      // não passa da trilha do lado que não cria (abaixo do vídeo 1, acima do áudio 1)
+      d = up ? Math.min(d, base.length - 1 - idxMax) : Math.max(d, -idxMin);
+      // trilhas novas: no máximo uma além da mais distante usada hoje (evita criar várias de uma vez)
+      d = up ? Math.max(d, -idxMin - 1 - created.length) : Math.min(d, base.length - idxMax + created.length);
+      if (d === delta) return;
+      const need = needFor(d);
+      while (created.length < need) created.push(MC.addTrack(S.project, kind).id);
+      const dest = mine.map((m) => idOf(m.idx + d));
+      if (dest.some((id) => MC.trackById(id).locked)) { dropUnused(needFor(delta)); return; } // trilha bloqueada: fica onde estava
+      delta = d;
+      mine.forEach((m, k) => { m.o.c.trackId = dest[k]; });
+      dropUnused(need);
+    };
+    // conta pelo quanto o mouse andou na vertical (as trilhas mudam de lugar quando uma nova aparece)
+    const step = TRACK_H[kind] || 60;
+    return {
+      move(clientY) { apply(Math.round((clientY - startY) / step)); },
+      dropUnused: () => dropUnused(0),
+    };
   }
 
   function startTrim(e, clip, edge) {
@@ -643,6 +693,72 @@
     S.selection.clear();
     MC.emit('selection');
   };
+
+  /**
+   * Excluir e fechar o espaço (ripple delete): apaga os clipes selecionados e puxa para a esquerda
+   * os clipes seguintes da mesma trilha, sem deixar buraco.
+   */
+  MC.rippleDeleteSelected = () => {
+    const sel = MC.selectedClips().filter((c) => !MC.clipLocked(c));
+    if (!sel.length) { MC.toast('Selecione um clipe para excluir e fechar o espaço.'); return; }
+    MC.edit((p) => {
+      const gone = new Set(sel.map((c) => c.id));
+      const rest = p.clips.filter((c) => !gone.has(c.id));
+      for (const c of rest) {
+        // anda o quanto foi apagado antes dele na mesma trilha
+        const shift = sel.filter((d) => d.trackId === c.trackId && d.start + d.length <= c.start + 1e-4).reduce((a, d) => a + d.length, 0);
+        if (shift > 0) c.start = Math.max(0, c.start - shift);
+      }
+      p.clips = rest;
+    });
+    S.selection.clear();
+    MC.emit('selection');
+  };
+
+  /** Espaço vazio da trilha no tempo t (entre dois clipes, ou do início até o primeiro), ou null. */
+  MC.gapAt = (trackId, t) => {
+    const list = MC.clipsOn(trackId);
+    let prevEnd = 0;
+    for (const c of list) {
+      if (c.start > t + 1e-4) return c.start - prevEnd > 1e-3 ? { trackId, start: prevEnd, end: c.start } : null;
+      prevEnd = Math.max(prevEnd, c.start + c.length);
+      if (prevEnd > t) return null; // t está dentro de um clipe
+    }
+    return null; // depois do último clipe não há o que fechar
+  };
+
+  /** Fecha um espaço vazio: os clipes depois dele, na mesma trilha, andam para a esquerda. */
+  MC.closeGap = (gap) => {
+    if (!gap) return;
+    const d = gap.end - gap.start;
+    MC.edit((p) => { for (const c of p.clips) if (c.trackId === gap.trackId && c.start >= gap.end - 1e-4) c.start -= d; });
+  };
+
+  // ---------- botão direito na timeline ----------
+  lanes.addEventListener('contextmenu', (e) => {
+    const lane = e.target.closest('.lane');
+    if (!lane) return;
+    e.preventDefault();
+    if (lane.classList.contains('locked-track')) return;
+    const clipEl = e.target.closest('.clip');
+    if (clipEl) {
+      const id = clipEl.dataset.id;
+      if (!S.selection.has(id)) { S.selection = new Set([id]); MC.emit('selection'); }
+      const n = S.selection.size;
+      MC.menu(e.clientX, e.clientY, [
+        { label: n > 1 ? `Excluir e fechar espaço (${n} clipes)` : 'Excluir e fechar espaço', action: MC.rippleDeleteSelected },
+        { label: 'Excluir', danger: true, action: MC.deleteSelected },
+        '-',
+        { label: 'Dividir no cursor', action: MC.split },
+        { label: 'Duplicar', action: MC.duplicateSelected },
+      ]);
+      return;
+    }
+    const gap = MC.gapAt(lane.dataset.track, timeFromEvent(e));
+    MC.menu(e.clientX, e.clientY, [
+      { label: gap ? `Fechar espaço (${(gap.end - gap.start).toFixed(1).replace('.', ',')} s)` : 'Fechar espaço', disabled: !gap, action: () => MC.closeGap(gap) },
+    ]);
+  });
 
   MC.duplicateSelected = () => {
     const sel = MC.selectedClips();

@@ -71,6 +71,7 @@ function suite() {
     ['ui-09-tracks', []],
     ['ui-09-textbox', []],
     ['ui-10-export', []],
+    ['ui-10-ripple', []],
   ];
 }
 

@@ -40,7 +40,24 @@
   const buf = new Float32Array(2048);
   function route(el) {
     if (!actx || el._routed) return;
-    try { actx.createMediaElementSource(el).connect(master); el._routed = true; } catch (_) { /* segue sem medidor */ }
+    try {
+      // cada elemento passa por um ganho próprio: o volume do <video>/<audio> para em 100%,
+      // o ganho deixa a prévia ir até 400% como na exportação
+      const g = actx.createGain();
+      actx.createMediaElementSource(el).connect(g);
+      g.connect(master);
+      el._gain = g; el._routed = true;
+    } catch (_) { /* segue sem medidor */ }
+  }
+  /** Volume do elemento na prévia (0..4). Acima de 100% só com o ganho do áudio ligado. */
+  /** Ganho que a prévia está aplicando no som do clipe (usado nos testes). */
+  MC.previewGain = (clipId) => {
+    const el = cleanEls.get(clipId) || els.get(clipId);
+    return el ? (el._gain ? el._gain.gain.value : el.volume) : null;
+  };
+  function setGain(el, g) {
+    if (el._gain) { el.volume = 1; if (Math.abs(el._gain.gain.value - g) > 1e-4) el._gain.gain.value = g; }
+    else el.volume = MC.clamp(g, 0, 1);
   }
   function startAudioGraph() {
     if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
@@ -110,7 +127,7 @@
     let g = MCKeys.valueAt(clip, 'volume', local, a.volume == null ? 1 : a.volume);
     if (a.fadeIn > 0 && local < a.fadeIn) g *= local / a.fadeIn;
     if (a.fadeOut > 0 && local > clip.length - a.fadeOut) g *= Math.max(0, (clip.length - local) / a.fadeOut);
-    return MC.clamp(g, 0, 1);
+    return MC.clamp(g, 0, 4);
   }
 
   // ---------- áudio com redução de ruído na prévia ----------
@@ -225,7 +242,7 @@
       if (clip.type === 'video' || !cleanFile) {
         const el = elementFor(clip, media);
         el.muted = !!silent || !!cleanFile || !active;
-        el.volume = gain;
+        setGain(el, gain);
         drive(el, clip, active, src, playing);
       } else {
         const el = els.get(clip.id); if (el && !el.paused) el.pause();
@@ -234,7 +251,7 @@
       if (cleanFile) {
         const a = cleanElementFor(clip, cleanFile);
         a.muted = !active;
-        a.volume = gain;
+        setGain(a, gain);
         if (fx.reverse) {
           // o arquivo processado está invertido por inteiro: o trecho do clipe fica espelhado
           const span = clip.length * (clip.speed || 1);

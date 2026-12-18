@@ -207,6 +207,7 @@
     duplicate: MC.duplicateSelected,
     repeat: MC.repeatSelected,
     delete: MC.deleteSelected,
+    rippleDelete: MC.rippleDeleteSelected,
     detachAudio: MC.detachAudio,
     group: MC.groupSelected,
     ungroup: MC.ungroupSelected,
