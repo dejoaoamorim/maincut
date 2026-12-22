@@ -439,15 +439,18 @@
     const off = document.createElement('canvas');
     off.width = Wd; off.height = Hd;
     const c = off.getContext('2d');
+    const n = Math.max(1, Math.ceil(clip.length * fps));
+    // exportação de um trecho: desenha o clipe inteiro, mas só os quadros que aparecem
+    const from = clip.cut ? clip.cut.from : 0;
+    if (clip.cut) clip = { ...clip, length: clip.cut.length };
     if (!MC.hasAnimation(clip)) {
       MC.drawGraphic(c, clip, Wd, Hd, clip.length / 2);
       return off.toDataURL('image/png');
     }
-    const n = Math.max(1, Math.ceil(clip.length * fps));
     const frames = [];
     let lastKey = null, lastUrl = null;
     for (let i = 0; i < n; i++) {
-      const t = i / fps;
+      const t = from + i / fps;
       // chave: quadros fora das animações são iguais entre si
       const key = frameKey(clip, t);
       if (key !== null && key === lastKey) { frames.push(lastUrl); continue; }

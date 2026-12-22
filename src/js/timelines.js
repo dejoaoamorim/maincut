@@ -48,14 +48,15 @@
 
   function stash(p) {
     const cur = p.timelines.find((t) => t.id === p.activeTimeline);
-    if (cur) { cur.tracks = p.tracks; cur.clips = p.clips; cur.canvas = p.canvas; }
+    if (cur) { cur.tracks = p.tracks; cur.clips = p.clips; cur.canvas = p.canvas; cur.range = p.range; }
   }
   function load(p, id) {
     const t = p.timelines.find((x) => x.id === id);
     p.tracks = t.tracks || MC.newProject().tracks;
     p.clips = t.clips || [];
     p.canvas = t.canvas || MC.clone(p.canvas);
-    delete t.tracks; delete t.clips; delete t.canvas;
+    p.range = t.range;
+    delete t.tracks; delete t.clips; delete t.canvas; delete t.range;
     p.activeTimeline = id;
   }
   function afterSwitch() {
@@ -100,7 +101,7 @@
       const trackMap = {};
       const tracks = src.tracks.map((tr) => { const c = MC.clone(tr); c.id = MC.uid(); trackMap[tr.id] = c.id; return c; });
       const clips = src.clips.map((cl) => { const c = MC.clone(cl); c.id = MC.uid(); c.trackId = trackMap[cl.trackId]; return c; });
-      const copy = { id: MC.uid(), name: nextName(`${src.name} (cópia)`), tracks, clips, canvas: MC.clone(src.canvas) };
+      const copy = { id: MC.uid(), name: nextName(`${src.name} (cópia)`), tracks, clips, canvas: MC.clone(src.canvas), range: src.range && MC.clone(src.range) };
       p.timelines.splice(p.timelines.indexOf(src) + 1, 0, copy);
       load(p, copy.id);
     });

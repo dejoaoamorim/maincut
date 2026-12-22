@@ -28,8 +28,34 @@
       html += `<div class="tick" style="left:${px(t)}px;height:${isMajor ? 10 : 5}px"></div>`;
       if (isMajor) html += `<div class="label" style="left:${px(t)}px">${MC.fmtTime(t, major < 1)}</div>`;
     }
-    ruler.innerHTML = html;
+    ruler.innerHTML = html + rangeBand();
   }
+
+  // ---------- trecho a exportar (I / O) ----------
+  const shade = document.getElementById('rangeShade');
+  /** Faixa na régua entre as marcas; o que fica fora do trecho escurece na timeline. */
+  function rangeBand() {
+    const r = S.project.range;
+    shade.innerHTML = '';
+    document.querySelector('[data-action="clearMarks"]').hidden = !r;
+    if (!r) return '';
+    const a = r.in == null ? 0 : r.in;
+    const b = r.out == null ? Math.max(a, MC.duration()) : r.out;
+    shade.innerHTML = `<div style="left:0;width:${px(a)}px"></div><div style="left:${px(b)}px;right:0"></div>`;
+    return `<div class="range-band${r.in == null ? '' : ' in'}${r.out == null ? '' : ' out'}" style="left:${px(a)}px;width:${px(b - a)}px"></div>`;
+  }
+  /** Marca o início ('in') ou o fim ('out') no cursor. Uma marca que ficaria do lado errado da outra sai. */
+  function setMark(side) {
+    const t = S.time;
+    MC.edit((p) => {
+      const r = { ...p.range, [side]: t };
+      if (r.in != null && r.out != null && r.out - r.in < 0.01) delete r[side === 'in' ? 'out' : 'in'];
+      p.range = r;
+    });
+  }
+  MC.markIn = () => setMark('in');
+  MC.markOut = () => setMark('out');
+  MC.clearMarks = () => { if (S.project.range) MC.edit((p) => { delete p.range; }); };
 
   function clipHTML(clip) {
     const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
@@ -332,6 +358,7 @@
   }
   function snapPoints(ignore) {
     const pts = [0, S.time];
+    for (const t of Object.values(S.project.range || {})) pts.push(t);
     for (const c of S.project.clips) if (!ignore || !ignore.has(c.id)) pts.push(c.start, c.start + c.length);
     return pts;
   }

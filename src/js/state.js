@@ -118,6 +118,17 @@ MC.trackById = (id) => MC.state.project.tracks.find((t) => t.id === id);
 /** O clipe está numa trilha bloqueada (cadeado)? */
 MC.clipLocked = (c) => !!(c && MC.trackById(c.trackId)?.locked);
 MC.duration = () => MC.state.project.clips.reduce((e, c) => Math.max(e, c.start + c.length), 0);
+/**
+ * Trecho a exportar, marcado com I e O (project.range = { in, out }; cada marca é opcional).
+ * Devolve { start, end } dentro da timeline, ou null se não há trecho válido.
+ */
+MC.exportRange = () => {
+  const r = MC.state.project.range;
+  if (!r) return null;
+  const start = r.in == null ? 0 : r.in;
+  const end = Math.min(r.out == null ? Infinity : r.out, MC.duration());
+  return end - start > 0.01 ? { start, end } : null;
+};
 MC.selectedClips = () => MC.state.project.clips.filter((c) => MC.state.selection.has(c.id));
 MC.trackKindFor = (clipType) => (clipType === 'audio' ? 'audio' : clipType === 'text' || clipType === 'shape' || clipType === 'group' ? 'text' : 'video');
 MC.clipsOn = (trackId) => MC.state.project.clips.filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);

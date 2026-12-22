@@ -250,6 +250,9 @@
     frameBack: () => { MC.pause(); MC.seek(S.time - 1 / (S.project.canvas.fps || 30)); },
     frameFwd: () => { MC.pause(); MC.seek(S.time + 1 / (S.project.canvas.fps || 30)); },
     split: MC.split,
+    markIn: MC.markIn,
+    markOut: MC.markOut,
+    clearMarks: MC.clearMarks,
     duplicate: MC.duplicateSelected,
     repeat: MC.repeatSelected,
     delete: MC.deleteSelected,
@@ -300,6 +303,9 @@
   function updateTitles() {
     const t = (sel, label, id) => { const b = document.querySelector(sel); if (b) b.title = `${label} (${MC.keyLabel(MC.keyFor(id))})`; };
     t('[data-action="split"]', 'Dividir no cursor', 'split');
+    t('[data-action="markIn"]', 'Marcar início do trecho a exportar', 'markIn');
+    t('[data-action="markOut"]', 'Marcar fim do trecho a exportar', 'markOut');
+    t('[data-action="clearMarks"]', 'Limpar marcação do trecho', 'clearMarks');
     t('[data-action="duplicate"]', 'Duplicar', 'duplicate');
     t('[data-action="delete"]', 'Excluir', 'delete');
     t('[data-action="play"]', 'Reproduzir / pausar', 'play');

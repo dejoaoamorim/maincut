@@ -43,6 +43,7 @@ Todos podem ser trocados no menu **Atalhos**. Os padrões:
 | --- | --- |
 | `Espaço` | Reproduzir / pausar |
 | `C` | Dividir no cursor |
+| `I` / `O` | Marcar início / fim do trecho a exportar (`Ctrl+Shift+X` limpa a marcação) |
 | `Delete` | Excluir |
 | `Ctrl+C` / `Ctrl+V` | Copiar / colar clipes no cursor |
 | `Ctrl+D` | Duplicar |

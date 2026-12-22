@@ -401,16 +401,17 @@
   });
   tool('redo', 'Refaz o que foi desfeito.', {}, [], () => { const ok = MC.canRedo(); if (ok) MC.redo(); return { redone: ok ? 1 : 0 }; });
 
-  tool('export_video', 'Exporta o vídeo da timeline ativa para um arquivo. Pode levar alguns minutos.', {
+  tool('export_video', 'Exporta o vídeo da timeline ativa para um arquivo. Se o usuário marcou um trecho (teclas I e O), exporta só ele. Pode levar alguns minutos.', {
     output_path: str('Caminho completo do arquivo (.mp4, .mov, .webm ou .mp3)'), resolution: { type: 'number', enum: [480, 720, 1080, 1440, 2160], description: 'Altura (padrão 1080)' },
     quality: { type: 'string', enum: ['normal', 'alta', 'maxima'], description: 'Qualidade (padrão alta)' }, fps: { type: 'number', enum: [24, 25, 30, 50, 60] }, overwrite: bool('Substituir se o arquivo já existir'),
+    whole_timeline: bool('Exportar a timeline inteira mesmo com um trecho marcado'),
   }, ['output_path'], async (a) => {
     const out = String(a.output_path);
     const ext = (out.split('.').pop() || '').toLowerCase();
     need(['mp4', 'mov', 'webm', 'mp3'].includes(ext), 'Use .mp4, .mov, .webm ou .mp3');
     need(/^([a-zA-Z]:[\\/]|\/|\\\\)/.test(out), 'Informe o caminho completo');
     if (!a.overwrite) need(!(await window.mc.mediaExists([out]))[0], 'Esse arquivo já existe. Use overwrite: true para substituir.');
-    const res = await MC.exportTo(out, { format: ext, res: a.resolution || 1080, quality: a.quality || 'alta', ...(a.fps ? { fps: a.fps } : {}) });
+    const res = await MC.exportTo(out, { format: ext, res: a.resolution || 1080, quality: a.quality || 'alta', ...(a.fps ? { fps: a.fps } : {}) }, !!a.whole_timeline);
     if (res.error) throw new Error(res.error + (res.details ? ' — ' + String(res.details).slice(-400) : ''));
     if (res.cancelled) throw new Error('Exportação cancelada');
     return { output: out, seconds: round(res.seconds || 0) };

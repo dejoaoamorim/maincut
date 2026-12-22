@@ -15,6 +15,11 @@
   })();
   const opt = Object.assign({ format: 'mp4', res: 1080, quality: 'alta', fps: 30, encoder: 'auto' }, prefs);
 
+  // com um trecho marcado (I / O), exporta só ele, a não ser que a pessoa escolha a timeline inteira
+  let whole = false;
+  const range = () => (whole ? null : MC.exportRange());
+  const exportDuration = () => { const r = range(); return r ? r.end - r.start : MC.duration(); };
+
   function close() { root.innerHTML = ''; }
 
   // predefinições de um clique
@@ -48,17 +53,25 @@
   const factorKey = (format, encoder) => format + '|' + (format === 'mp4' || format === 'mov' ? encoder : '');
   function rawEstimate(o = {}) {
     const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
-    return MCEngine.estimateSize({ W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: resolvedEncoder(), duration: MC.duration(), ...o });
+    return MCEngine.estimateSize({ W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: resolvedEncoder(), duration: exportDuration(), ...o });
   }
   function estimateLabel() {
     const f = factors[factorKey(opt.format, resolvedEncoder())] || 1;
     return MCEngine.formatSize(rawEstimate({ factor: f }));
   }
   function learnFactor(key, raw, bytes) {
-    if (!(raw > 0) || !(bytes > 0) || MC.duration() < 10) return; // vídeos curtos demais distorcem a conta
+    if (!(raw > 0) || !(bytes > 0) || exportDuration() < 10) return; // vídeos curtos demais distorcem a conta
     const r = Math.min(3, Math.max(0.2, bytes / raw));
     factors[key] = factors[key] ? factors[key] * 0.6 + r * 0.4 : r;
     try { localStorage.setItem(FACTOR_KEY, JSON.stringify(factors)); } catch (_) {}
+  }
+
+  function rangeRow() {
+    const r = MC.exportRange();
+    if (!r) return S.project.range ? '<p class="hint warn">O trecho marcado está depois do fim da timeline, então a timeline inteira será exportada.</p>' : '';
+    return `<div class="row"><label>Exportar</label><select data-part>
+      <option value="range">Trecho marcado (${MC.fmtTime(r.start)} a ${MC.fmtTime(r.end)})</option>
+      <option value="whole" ${whole ? 'selected' : ''}>Timeline inteira</option></select></div>`;
   }
 
   function form() {
@@ -69,6 +82,7 @@
       <div class="body">
         <div class="export-presets">${PRESETS.map((p, i) => `<button data-preset="${i}" class="${presetActive(p) ? 'active' : ''}"><b>${p.name}</b><span>${p.desc}</span></button>`).join('')}</div>
         ${presetHint()}
+        ${rangeRow()}
         <div class="row"><label>Formato</label><select data-o="format">
           <option value="mp4">Vídeo MP4 (recomendado)</option>
           <option value="mov">Vídeo MOV</option>
@@ -87,7 +101,7 @@
           ${[24, 25, 30, 60].map((v) => `<option value="${v}" ${opt.fps === v ? 'selected' : ''}>${v} fps</option>`).join('')}</select></div>
         ${opt.format === 'webm' ? '' : `<div class="row"><label>Processar com</label><select data-o="encoder">
           <option value="auto" ${opt.encoder === 'auto' ? 'selected' : ''}>Automático (mais rápido disponível)</option>${encOpts}</select></div>`}`}
-        <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(MC.duration())}. <span title="Estimativa: o tamanho real depende do conteúdo do vídeo e fica mais preciso a cada exportação.">Tamanho estimado: <b id="estLbl">${estimateLabel()}</b>.</span> Sem marca d'água.</p>
+        <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(exportDuration())}. <span title="Estimativa: o tamanho real depende do conteúdo do vídeo e fica mais preciso a cada exportação.">Tamanho estimado: <b id="estLbl">${estimateLabel()}</b>.</span> Sem marca d'água.</p>
       </div>
       <footer><button class="secondary" data-x="close">Cancelar</button><button class="primary" data-x="go">${MC_icon('download', 16)} Exportar</button></footer>
     </div>`;
@@ -95,6 +109,7 @@
   }
 
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-part]')) { whole = e.target.value === 'whole'; form(); return; }
     const k = e.target.dataset.o;
     if (!k) return;
     opt[k] = ['res', 'fps'].includes(k) ? Number(e.target.value) : e.target.value;
@@ -126,15 +141,18 @@
 
   async function run(givenOutput) {
     const p = S.project;
-    const missing = p.clips.some((c) => c.mediaId && S.missing.has(c.mediaId));
+    const part = range();
+    const cut = part ? MCRange.cutProject(p, part, opt.fps) : { project: p };
+    const missing = cut.project.clips.some((c) => c.mediaId && S.missing.has(c.mediaId));
     if (missing) { MC.toast('Há arquivos não encontrados no projeto. Localize-os no painel Mídia antes de exportar.', 4500); return { error: 'Há arquivos não encontrados no projeto.' }; }
-    const baseName = (p.name || 'video') + (p.timelines && p.timelines.length > 1 ? ' - ' + MC.activeTimelineName() : '');
+    const baseName = (p.name || 'video') + (p.timelines && p.timelines.length > 1 ? ' - ' + MC.activeTimelineName() : '')
+      + (part ? ' - trecho ' + MC.fmtTime(part.start, false).replace(/:/g, '-') : ''); // vários trechos não se sobrescrevem
     const output = givenOutput || await window.mc.chooseExport(baseName.replace(/[\\/:*?"<>|]/g, '-'), opt.format);
     if (!output) return { cancelled: true };
     MC.pause();
     const { W, H } = MCEngine.outputSize(p.canvas, opt.res);
     root.innerHTML = `<div class="modal"><header>Preparando…</header><div class="body"><p class="hint" id="prepMsg">Desenhando textos e GCs…</p><div class="progress"><div id="prepBar"></div></div></div></div>`;
-    const textImages = await MC.prepareGraphics(p, W, H, opt.fps, (pr) => { const b = document.getElementById('prepBar'); if (b) b.style.width = (pr * 100).toFixed(0) + '%'; });
+    const textImages = await MC.prepareGraphics(cut.project, W, H, opt.fps, (pr) => { const b = document.getElementById('prepBar'); if (b) b.style.width = (pr * 100).toFixed(0) + '%'; });
     const encoder = resolvedEncoder();
 
     root.innerHTML = `<div class="modal"><header>Exportando…</header><div class="body">
@@ -159,11 +177,12 @@
       const el = (performance.now() - t0) / 1000;
       if (pr > 0.02) document.getElementById('expEta').textContent = 'faltam ~' + MC.fmtTime((el / pr) * (1 - pr), false);
     });
-    const res = await window.mc.runExport({
-      project: MC.clone(p),
-      opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder, output },
+    const job = {
+      project: MC.clone(cut.project),
+      opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder, output, lead: cut.lead, duration: cut.duration },
       textImages,
-    });
+    };
+    const res = await window.mc.runExport(job);
     off();
     offStage();
     if (res.error && !res.cancelled && encoder !== 'libx264' && opt.format !== 'webm') {
@@ -171,22 +190,22 @@
       MC.toast('A placa de vídeo falhou; exportando pelo processador…', 3500);
       encoders = (encoders || []).filter((e) => e !== encoder);
       opt.encoder = 'auto';
-      return runRetry(output, W, H, textImages);
+      return runRetry(job);
     }
     learnFactor(factorKey(opt.format, encoder), rawEstimate({ encoder }), res.bytes);
     showResult(res, output);
     return res;
   }
 
-  async function runRetry(output, W, H, textImages) {
+  async function runRetry(job) {
     const off = window.mc.on('export:progress', (pr) => {
       const bar = document.getElementById('expBar');
       if (bar) { bar.style.width = (pr * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%'; }
     });
-    const res = await window.mc.runExport({ project: MC.clone(S.project), opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder: 'libx264', output }, textImages });
+    const res = await window.mc.runExport({ ...job, opts: { ...job.opts, encoder: 'libx264' } });
     off();
     learnFactor(factorKey(opt.format, 'libx264'), rawEstimate({ encoder: 'libx264' }), res.bytes);
-    showResult(res, output);
+    showResult(res, job.opts.output);
     return res;
   }
 
@@ -224,16 +243,18 @@
     return out;
   };
 
-  /** Exporta direto para um arquivo, com as opções dadas (usado pela Automação). */
-  MC.exportTo = async (output, o) => {
+  /** Exporta direto para um arquivo, com as opções dadas (usado pela Automação). Respeita o trecho marcado. */
+  MC.exportTo = async (output, o, wholeTimeline = false) => {
     if (!S.project.clips.length) return { error: 'A timeline está vazia.' };
     if (!encoders) encoders = await window.mc.encoders().catch(() => ['libx264']);
     const keep = { ...opt };
+    whole = wholeTimeline;
     Object.assign(opt, o || {});
     try { return await run(output); } finally { Object.assign(opt, keep); }
   };
 
   MC.openExport = async () => {
+    whole = false;
     if (!S.project.clips.length) { MC.toast('Adicione algo à timeline antes de exportar.'); return; }
     if (!encoders) {
       form();

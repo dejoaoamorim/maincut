@@ -105,7 +105,8 @@ function projectDuration(project) {
 
 /**
  * @param {object} project
- * @param {object} opts { W, H, fps, format, encoder, output, textFiles: {clipId: pngPath}, range?: {start,end} }
+ * @param {object} opts { W, H, fps, format, encoder, output, textFiles: {clipId: pngPath},
+ *   lead?, duration? } — trecho recortado por engine/range.js: descarta `lead` segundos e exporta `duration`
  * @returns {{ args: string[], filter: string, total: number }}
  */
 function buildExport(project, opts) {
@@ -116,7 +117,9 @@ function buildExport(project, opts) {
   const mediaById = Object.fromEntries(project.media.map((m) => [m.id, m]));
   const trackOrder = project.tracks.map((t) => t.id);
   const trackById = Object.fromEntries(project.tracks.map((t) => [t.id, t]));
-  const total = projectDuration(project);
+  const lead = opts.lead || 0;
+  const length = opts.duration || projectDuration(project); // duração do arquivo
+  const total = lead + length; // duração montada nos filtros
   if (total <= 0) throw new Error('A timeline está vazia.');
 
   const inputs = [];
@@ -308,7 +311,7 @@ function buildExport(project, opts) {
         last = `o${k}`; k++;
       }
     }
-    filters.push(`[${last}]format=yuv420p[vout]`);
+    filters.push(`[${last}]${lead ? `trim=start=${num(Math.max(0, lead - 0.001))},setpts=PTS-STARTPTS,` : ''}format=yuv420p[vout]`);
   }
 
   // ---------- áudio ----------
@@ -358,13 +361,14 @@ function buildExport(project, opts) {
     audioLabels.push(`a${a}`);
     a++;
   }
+  const acut = lead ? `atrim=${num(lead)}:${num(total)},asetpts=PTS-STARTPTS` : `atrim=0:${num(total, 3)}`;
   if (audioLabels.length === 0) {
-    filters.push(`anullsrc=r=48000:cl=stereo,atrim=0:${num(total, 3)}[aout]`);
+    filters.push(`anullsrc=r=48000:cl=stereo,${acut}[aout]`);
   } else if (audioLabels.length === 1) {
-    filters.push(`[${audioLabels[0]}]apad,atrim=0:${num(total, 3)}[aout]`);
+    filters.push(`[${audioLabels[0]}]apad,${acut}[aout]`);
   } else {
     filters.push(
-      `${audioLabels.map((l) => `[${l}]`).join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0:dropout_transition=0,apad,atrim=0:${num(total, 3)}[aout]`
+      `${audioLabels.map((l) => `[${l}]`).join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0:dropout_transition=0,apad,${acut}[aout]`
     );
   }
 
@@ -374,7 +378,7 @@ function buildExport(project, opts) {
   for (const inp of inputs) args.push(...inp);
   args.push('-filter_complex_script', opts.filterFile || 'FILTER_FILE');
   if (!audioOnly) args.push('-map', '[vout]');
-  args.push('-map', '[aout]', '-t', num(total, 3));
+  args.push('-map', '[aout]', '-t', num(length, 3));
 
   if (format === 'mp3') {
     args.push('-c:a', 'libmp3lame', '-q:a', '2');
@@ -391,7 +395,7 @@ function buildExport(project, opts) {
     if (format === 'mp4') args.push('-movflags', '+faststart');
   }
   args.push('-progress', 'pipe:1', '-nostats', opts.output || 'OUTPUT');
-  return { args, filter, total };
+  return { args, filter, total: length };
 }
 
 /** Deslocamento da transição/animação na overlay: centro + fração da tela (expressão em t). */

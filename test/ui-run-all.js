@@ -72,6 +72,7 @@ function suite() {
     ['ui-09-textbox', []],
     ['ui-10-export', []],
     ['ui-10-ripple', []],
+    ['ui-12-trecho', []],
     ['ui-11-midia-faltando', [M('a.mp4'), M('b.mp4'), M('img.png'), M('music.mp3')]],
     ['ui-11-nome-e-usando', [M('a.mp4'), M('b.mp4'), M('img.png')]],
   ];

@@ -46,6 +46,7 @@ svg { display: block; }
 #dirtyDot.on { visibility: visible; }
 .top-right { display: flex; align-items: center; gap: 4px; }
 button.icon { width: 32px; height: 32px; border-radius: 6px; display: inline-grid; place-items: center; color: var(--muted); }
+button.icon[hidden] { display: none; }
 button.icon:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
 button:disabled { opacity: 0.35; cursor: default; }
 button.primary { display: inline-flex; align-items: center; gap: 6px; background: var(--brand); color: #fff; padding: 7px 14px; border-radius: 7px; font-weight: 600; margin-left: 8px; }
@@ -233,6 +234,11 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 #playhead { position: absolute; top: 0; bottom: 0; width: 0; z-index: 8; pointer-events: none; }
 #playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #ff4d5a; }
 #playhead .ph-head { position: absolute; top: 2px; left: -7px; width: 14px; height: 16px; background: #ff4d5a; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); pointer-events: auto; cursor: ew-resize; }
+#ruler .range-band { position: absolute; top: 0; bottom: 0; background: rgba(61, 139, 255, .28); border: 0 solid #6aa8ff; pointer-events: none; }
+#ruler .range-band.in { border-left-width: 3px; }
+#ruler .range-band.out { border-right-width: 3px; }
+#rangeShade { position: absolute; top: 26px; bottom: 0; left: 0; right: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+#rangeShade div { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, .45); }
 .snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffd33d; z-index: 7; pointer-events: none; }
 .marquee { position: absolute; border: 1px solid var(--brand-hi); background: rgba(31, 111, 224, 0.12); z-index: 6; pointer-events: none; }
 

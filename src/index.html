@@ -97,6 +97,10 @@
       <button class="icon" data-action="delete" title="Excluir (Delete)" data-icon="trash"></button>
       <button class="icon" data-action="repeat" title="Repetir clipe em seguida (loop)" data-icon="repeat"></button>
       <button class="icon" data-action="duplicate" title="Duplicar (Ctrl+D)" data-icon="copy"></button>
+      <span class="sep"></span>
+      <button class="icon" data-action="markIn" title="Marcar início do trecho a exportar (I)" data-icon="markIn"></button>
+      <button class="icon" data-action="markOut" title="Marcar fim do trecho a exportar (O)" data-icon="markOut"></button>
+      <button class="icon" data-action="clearMarks" title="Limpar marcação do trecho" data-icon="markClear" hidden></button>
       <button class="icon" data-action="split" title="Dividir no cursor (S)" data-icon="scissors"></button>
       <div class="grow"></div>
       <button class="small" data-action="addTrack:text">+ Texto</button>
@@ -114,6 +118,7 @@
         <div id="tlContent">
           <div id="ruler"></div>
           <div id="lanes"></div>
+          <div id="rangeShade"></div>
           <div id="playhead"><div class="ph-head"></div></div>
         </div>
       </div>
@@ -129,6 +134,7 @@
   <script src="../engine/keyframes.js"></script>
   <script src="../engine/transitions.js"></script>
   <script src="../engine/exportBuilder.js"></script>
+  <script src="../engine/range.js"></script>
   <script src="../engine/subtitles.js"></script>
   <script src="../engine/lut.js"></script>
   <script src="../engine/areas.js"></script>
