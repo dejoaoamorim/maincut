@@ -156,6 +156,7 @@
 
   // ---------- painéis ----------
   function mediaPanel() {
+    const used = MC.usedMediaIds(S.project);
     const items = S.project.media.map((m) => {
       const v = S.visuals[m.id] || {};
       let thumb;
@@ -173,8 +174,9 @@
       else thumb = `<div class="thumb">${MC_icon(m.type === 'image' ? 'image' : 'video', 26)}</div>`;
       const dur = m.type === 'image' ? 'Imagem' : MC.fmtTime(m.duration, false);
       const missing = S.missing.has(m.id) ? `<div class="missing">Arquivo não encontrado<br>clique para localizar</div>` : '';
-      return `<div class="media-card" draggable="true" data-id="${m.id}" title="${MC.escape(m.path)}">
+      return `<div class="media-card${used.has(m.id) ? ' in-use' : ''}" draggable="true" data-id="${m.id}" title="${MC.escape(m.path)}">
         ${thumb}<span class="dur">${dur}</span>${proxyBadge(m)}
+        <span class="used-tag" title="Este arquivo está em uso na timeline.">Usando</span>
         <button class="add" data-mact="add" title="Adicionar à timeline">${MC_icon('plus', 14)}</button>
         <button class="rm" data-mact="remove" title="Remover do projeto">${MC_icon('x', 12)}</button>
         <div class="meta">${MC.escape(m.name)}</div>${missing}</div>`;
@@ -363,13 +365,7 @@
       const act = e.target.closest('[data-mact]');
       if (act && act.dataset.mact === 'add') MC.addMediaToTimeline(m);
       if (act && act.dataset.mact === 'remove') {
-        const used = MC.allClips(S.project).filter((c) => c.mediaId === m.id).length;
-        if (used) {
-          const r = await window.mc.confirm({ message: `Remover "${m.name}" do projeto?`, detail: `${used} clipe(s) usam este arquivo e também serão removidos (em todas as timelines).`, buttons: ['Remover', 'Cancelar'] });
-          if (r !== 0) return;
-        }
-        MC.edit((p) => { p.media = p.media.filter((x) => x.id !== m.id); MC.removeMediaEverywhere(p, m.id); });
-        renderPanel();
+        await removeMedia(m);
       }
       return;
     }
@@ -506,6 +502,38 @@
     renderPanel();
   });
 
+  async function removeMedia(m) {
+    const used = MC.allClips(S.project).filter((c) => c.mediaId === m.id || (c.layers || []).some((l) => l.mediaId === m.id)).length;
+    if (used) {
+      const r = await window.mc.confirm({ message: `Apagar "${m.name}" do projeto?`, detail: `${used} clipe(s) usam este arquivo e também serão removidos (em todas as timelines). O arquivo no computador não é apagado.`, buttons: ['Apagar', 'Cancelar'] });
+      if (r !== 0) return;
+    }
+    MC.edit((p) => { p.media = p.media.filter((x) => x.id !== m.id); MC.removeMediaEverywhere(p, m.id); });
+    for (const id of [...S.selection]) if (!MC.clipById(id)) S.selection.delete(id);
+    MC.emit('selection');
+    renderPanel();
+  }
+
+  // ---------- botão direito na mídia ----------
+  panel.addEventListener('contextmenu', async (e) => {
+    const card = e.target.closest('.media-card');
+    if (!card) return;
+    e.preventDefault();
+    const m = MC.mediaById(card.dataset.id);
+    // confere na hora: o arquivo pode ter sido movido (ou devolvido) com o projeto aberto
+    const [exists] = await window.mc.mediaExists([m.path]);
+    if (exists === S.missing.has(m.id)) {
+      if (exists) { S.missing.delete(m.id); if (!S.visuals[m.id]) loadVisuals(m); } else S.missing.add(m.id);
+      MC.emit('project');
+      MC.emit('change');
+    }
+    MC.menu(e.clientX, e.clientY, [
+      { label: 'Localizar arquivo…', disabled: exists, action: () => MC.relinkMedia(m) },
+      '-',
+      { label: 'Apagar do projeto', danger: true, action: () => removeMedia(m) },
+    ]);
+  });
+
   panel.addEventListener('dragstart', (e) => {
     const card = e.target.closest('.media-card');
     if (!card) return;
@@ -517,6 +545,12 @@
   MC.on('selection', () => { if (current === 'transitions') renderPanel(); });
   document.addEventListener('click', (e) => { const t = e.target.closest('.side-tab'); if (t && t.dataset.panel === 'templates') refreshShared(); });
   MC.on('templates', () => { if (current === 'templates') renderPanel(); });
+  // liga/desliga o selo "Usando" sem redesenhar o painel
+  MC.on('change', (d) => {
+    if (current !== 'media' || (d && d.live)) return;
+    const used = MC.usedMediaIds(S.project);
+    panel.querySelectorAll('.media-card').forEach((el) => el.classList.toggle('in-use', used.has(el.dataset.id)));
+  });
   MC.on('change', (d) => { if (current === 'canvas' && !(d && d.live)) renderPanel(); });
   renderPanel();
 })();

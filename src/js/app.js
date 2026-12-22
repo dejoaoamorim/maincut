@@ -13,16 +13,39 @@
     return true;
   }
 
+  // Projeto salvo mostra o nome do arquivo. Um nome digitado no topo depois de salvar
+  // vale só para aquele arquivo (nameFor): "Salvar como" ou renomear o arquivo troca o nome.
+  const fileTitle = (path) => path.split(/[\\/]/).pop().replace(/\.maincut$/i, '');
+  function syncName() {
+    const p = S.project;
+    if (S.path && !(p.name && p.nameFor === fileTitle(S.path))) {
+      p.name = fileTitle(S.path);
+      delete p.nameFor;
+    }
+    showName();
+  }
+  function renameProject(text) {
+    const p = S.project;
+    const name = text.trim();
+    delete p.nameFor;
+    p.name = name || (S.path ? fileTitle(S.path) : 'Projeto sem título');
+    if (name && S.path) p.nameFor = fileTitle(S.path);
+    showName();
+    MC.setDirty(true);
+  }
+
   function loadProject(project, path) {
     MC.pause();
     MC.ensureTimelines(project);
     S.project = project;
     S.path = path;
+    syncName();
     S.selection.clear();
     S.time = 0;
     S.visuals = {};
     MC.resetProxies();
     S.missing = new Set();
+    S.relinked = {};
     MC.resetHistory();
     MC.setDirty(false);
     MC.autosave.reset();
@@ -39,9 +62,19 @@
     const ok = await window.mc.mediaExists(p.media.map((m) => m.path));
     p.media.forEach((m, i) => { if (!ok[i]) S.missing.add(m.id); });
     if (S.missing.size) {
-      MC.toast(`${S.missing.size} arquivo(s) do projeto não foram encontrados. Clique neles no painel Mídia para localizar.`, 6000);
+      MC.toast(`${S.missing.size} arquivo(s) do projeto não foram encontrados. No painel Mídia, clique com o botão direito para localizar ou apagar.`, 6000);
       MC.emit('project');
     }
+  }
+
+  /** Aponta a mídia para o arquivo no lugar novo. Fica fora do histórico: desfazer não volta ao caminho antigo. */
+  function setMediaFile(m, info) {
+    const f = { path: info.path, name: info.name, duration: info.duration || m.duration, width: info.width, height: info.height, hasAudio: info.hasAudio };
+    if (info.alpha) { f.alpha = true; f.origPath = info.origPath; } // GIF animado convertido
+    Object.assign(m, f);
+    S.relinked[m.id] = f;
+    S.missing.delete(m.id);
+    delete S.visuals[m.id];
   }
 
   MC.relinkMedia = async (m) => {
@@ -49,19 +82,30 @@
     if (!file) return;
     try {
       const info = await window.mc.probe(file);
-      MC.edit(() => { Object.assign(m, { path: info.path, name: info.name, duration: info.duration || m.duration, width: info.width, height: info.height, hasAudio: info.hasAudio }); });
-      S.missing.delete(m.id);
+      if (info.type !== m.type) { MC.toast('Esse arquivo é de outro tipo. Escolha ' + ({ video: 'um vídeo', audio: 'um áudio', image: 'uma imagem' }[m.type]) + '.', 4000); return; }
+      const shorter = m.duration && info.duration && info.duration < m.duration - 0.5;
+      setMediaFile(m, info);
       // tenta achar os outros arquivos que faltam na mesma pasta
       const dir = file.replace(/[\\/][^\\/]+$/, '');
       const sep = file.includes('\\') ? '\\' : '/';
       const others = S.project.media.filter((x) => S.missing.has(x.id));
+      let found = 1;
       if (others.length) {
-        const cands = others.map((x) => dir + sep + x.path.split(/[\\/]/).pop());
+        const cands = others.map((x) => dir + sep + (x.origPath || x.path).split(/[\\/]/).pop());
         const ex = await window.mc.mediaExists(cands);
-        MC.edit(() => others.forEach((x, i) => { if (ex[i]) { x.path = cands[i]; S.missing.delete(x.id); } }));
+        for (let i = 0; i < others.length; i++) {
+          if (!ex[i]) continue;
+          const other = await window.mc.probe(cands[i]).catch(() => null);
+          if (other && other.type === others[i].type) { setMediaFile(others[i], other); found++; }
+        }
       }
+      MC.setDirty(true);
+      MC.emit('change');
       S.project.media.forEach((x) => { if (!S.missing.has(x.id) && !S.visuals[x.id]) MC.loadVisuals(x); });
       MC.emit('project');
+      const left = S.project.media.filter((x) => S.missing.has(x.id)).length;
+      if (shorter) MC.toast('Arquivo localizado, mas ele é mais curto que o original. Confira os clipes na timeline.', 6000);
+      else MC.toast((found > 1 ? `${found} arquivos localizados nessa pasta.` : 'Arquivo localizado.') + (left ? ` Ainda faltam: ${left}.` : '') + ' Salve o projeto para guardar o novo local.', 5000);
     } catch (_) { MC.toast('Não foi possível abrir esse arquivo.'); }
   };
 
@@ -90,6 +134,7 @@
     const out = await window.mc.saveProject(JSON.stringify(p, null, 1), saveAs ? suggested : S.path || suggested, saveAs || !S.path);
     if (!out) return false;
     S.path = out;
+    syncName();
     MC.setDirty(false);
     MC.autosave.reset();
     MC.toast('Projeto salvo.');
@@ -103,6 +148,7 @@
     const out = await window.mc.saveProject(JSON.stringify(S.project, null, 1), file, false);
     if (!out) return null;
     S.path = out;
+    syncName();
     MC.setDirty(false);
     MC.autosave.reset();
     return out;
@@ -178,7 +224,7 @@
   // ---------- nome do projeto ----------
   const nameInput = document.getElementById('projectName');
   function showName() { nameInput.value = S.project.name || ''; }
-  nameInput.addEventListener('change', () => MC.edit((p) => { p.name = nameInput.value.trim() || 'Projeto sem título'; }));
+  nameInput.addEventListener('change', () => renameProject(nameInput.value));
   nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nameInput.blur(); });
   MC.on('project', showName);
   MC.on('dirty', () => {

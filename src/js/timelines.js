@@ -25,10 +25,25 @@
     for (const t of p.timelines || []) if (t.id !== p.activeTimeline && t.clips) list.push(...t.clips);
     return list;
   };
+  /** Ids das mídias em uso em qualquer timeline (inclui imagens dentro de grupos e o original de clipes estabilizados). */
+  MC.usedMediaIds = (p) => {
+    const used = new Set();
+    for (const c of MC.allClips(p)) {
+      for (const x of [c, c.stabilized, ...(c.layers || [])]) if (x && x.mediaId) used.add(x.mediaId);
+    }
+    return used;
+  };
   /** Remove clipes de uma mídia em todas as timelines. */
   MC.removeMediaEverywhere = (p, mediaId) => {
-    p.clips = p.clips.filter((c) => c.mediaId !== mediaId);
-    for (const t of p.timelines || []) if (t.clips) t.clips = t.clips.filter((c) => c.mediaId !== mediaId);
+    const clean = (clips) => clips.filter((c) => {
+      if (c.mediaId === mediaId) return false;
+      if (c.stabilized && c.stabilized.mediaId === mediaId) delete c.stabilized; // sem o original, não há para onde voltar
+      if (!c.layers || !c.layers.some((l) => l.mediaId === mediaId)) return true;
+      c.layers = c.layers.filter((l) => l.mediaId !== mediaId);
+      return c.layers.length > 0;
+    });
+    p.clips = clean(p.clips);
+    for (const t of p.timelines || []) if (t.clips) t.clips = clean(t.clips);
   };
 
   function stash(p) {

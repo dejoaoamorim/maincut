@@ -7,7 +7,7 @@
   const ctx = canvas.getContext('2d');
   const wrap = document.getElementById('previewWrap');
   const els = new Map(); // clip.id -> HTMLMediaElement
-  const images = new Map(); // media.id -> HTMLImageElement
+  const images = new Map(); // caminho do arquivo -> HTMLImageElement
   let W = 0, H = 0; // tamanho interno do canvas (pixels)
   let playStartWall = 0, playStartTime = 0;
   let needsDraw = true;
@@ -106,12 +106,12 @@
     return el;
   }
   function imageFor(media) {
-    let img = images.get(media.id);
+    let img = images.get(media.path);
     if (!img) {
       img = new Image();
       img.onload = () => { needsDraw = true; };
       img.src = MC.fileUrl(media.path);
-      images.set(media.id, img);
+      images.set(media.path, img);
     }
     return img;
   }

@@ -1,5 +1,10 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.7.7**
+- Painel Mídia: o arquivo que está em uso na timeline mostra o selo "Usando" (vale para todas as timelines do projeto)
+- Painel Mídia: botão direito num arquivo permite apagá-lo do projeto ou, quando ele foi movido de pasta, localizá-lo; os outros que faltam e estão na mesma pasta são achados juntos
+- O nome do projeto no topo e no título da janela agora é o do arquivo salvo, ao abrir, salvar e "Salvar como" (antes ficava "Projeto sem título")
+
 **Novidades da 0.7.6**
 - Excluir e fechar espaço (ripple delete): botão direito num clipe apaga e puxa o resto da trilha para a esquerda; botão direito no buraco entre dois trechos mostra "Fechar espaço". Atalho Shift+Delete
 - Vários clipes selecionados (Ctrl+clique ou retângulo) sobem ou descem de trilha juntos, mesmo estando em trilhas diferentes; se faltar trilha em cima, o maincut cria um novo Vídeo

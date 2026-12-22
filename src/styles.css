@@ -87,6 +87,9 @@ button.secondary:hover { background: #2d3441; }
 .media-card .proxy-tag.off { color: #9aa0a6; text-decoration: line-through; }
 .media-card .proxy-tag.err { color: #ff8a80; }
 .media-card .proxy-tag.none { color: #c3c8cf; font-weight: 500; }
+.media-card .used-tag { display: none; position: absolute; left: 5px; top: 5px; font-size: 10px; font-weight: 600; background: var(--brand); color: #fff; padding: 1px 6px; border-radius: 4px; }
+.media-card.in-use .used-tag { display: block; }
+.media-card.in-use:hover .used-tag { left: 34px; top: 9px; }
 .media-card .thumb.loading-vis { display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: center; padding-bottom: 20px; font-size: 10px; color: var(--muted); }
 .media-card .thumb.loading-vis, .clip.loading-vis::before { background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.08) 50%, transparent 70%); background-size: 200% 100%; animation: mc-shimmer 1.2s linear infinite; }
 .clip.loading-vis::before { content: ''; position: absolute; inset: 0; pointer-events: none; }

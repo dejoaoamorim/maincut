@@ -47,6 +47,7 @@ MC.state = {
   snap: true,
   visuals: {}, // mediaId -> { strip, wave } (cache, não vai para o arquivo)
   missing: new Set(),
+  relinked: {}, // mediaId -> novo local do arquivo (mídia localizada nesta sessão)
   useProxies: (() => { try { return localStorage.getItem('mc.useProxies') !== '0'; } catch (_) { return true; } })(),
   // 'auto': proxy só para vídeo pesado (4K, HEVC, 10 bits...); 'all': para qualquer vídeo
   proxyMode: (() => { try { return localStorage.getItem('mc.proxyMode') === 'all' ? 'all' : 'auto'; } catch (_) { return 'auto'; } })(),
@@ -82,7 +83,11 @@ MC.edit = (fn) => { MC.beginEdit(); const r = fn(MC.state.project); MC.endEdit()
 MC.live = (fn) => { MC.beginEdit(); fn(MC.state.project); MC.emit('change', { live: true }); };
 
 function restore(json) {
-  MC.state.project = JSON.parse(json);
+  // o nome acompanha o arquivo salvo, não o histórico: desfazer não volta para "Projeto sem título"
+  const { name, nameFor } = MC.state.project;
+  MC.state.project = Object.assign(JSON.parse(json), { name, nameFor });
+  // mídia localizada continua no lugar novo ao desfazer/refazer
+  for (const m of MC.state.project.media) Object.assign(m, MC.state.relinked[m.id]);
   const ids = new Set(MC.state.project.clips.map((c) => c.id));
   for (const id of [...MC.state.selection]) if (!ids.has(id)) MC.state.selection.delete(id);
   MC.setDirty(true);
