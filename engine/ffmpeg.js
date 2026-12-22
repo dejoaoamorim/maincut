@@ -151,14 +151,15 @@ async function waveform(file) {
   return out;
 }
 
-/** Descobre quais codificadores de placa de vídeo funcionam neste computador. */
+/** Descobre quais codificadores de placa de vídeo funcionam neste computador (2 s em Full HD, com as opções da exportação). */
 let encoderCache = null;
 async function detectEncoders() {
   if (encoderCache) return encoderCache;
+  const { videoEncoderArgs } = require('./exportBuilder');
   const found = ['libx264'];
   for (const enc of ['h264_nvenc', 'h264_qsv', 'h264_amf']) {
     try {
-      await run(FFMPEG, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v', enc, '-frames:v', '3', '-f', 'null', '-'], { timeout: 15000 });
+      await run(FFMPEG, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=2', ...videoEncoderArgs(enc, 'alta'), '-pix_fmt', 'yuv420p', '-f', 'null', '-'], { timeout: 15000 });
       found.unshift(enc);
     } catch (_) { /* não disponível */ }
   }
@@ -166,34 +167,79 @@ async function detectEncoders() {
   return found;
 }
 
-/** Executa o FFmpeg informando o progresso (0..1). Retorna um objeto com cancel(). */
-function runWithProgress(args, total, onProgress) {
-  const child = spawn(FFMPEG, args, { windowsHide: true });
+/**
+ * Executa o FFmpeg informando o progresso (0..1). Retorna um objeto com cancel().
+ *
+ * opts.watchdog: encerra se o FFmpeg parar de avançar. Alguns drivers de placa de vídeo nunca
+ * devolvem os últimos quadros, e o FFmpeg espera por eles para sempre (a barra fica em 99%).
+ * O erro sai com `stalled: true`, para quem chamou tentar de novo pelo processador.
+ * opts.onFinalizing: chamado quando os quadros acabaram e o MP4 está só sendo reorganizado
+ * (faststart); num disco lento isso demora, mas não é travamento.
+ */
+const STALL_END_S = Number(process.env.MAINCUT_STALL_S) || 30; // parado já no fim do vídeo
+const STALL_MID_S = Math.max(180, STALL_END_S); // no meio, um efeito pesado pode demorar de verdade
+function runWithProgress(args, total, onProgress, { watchdog = false, onFinalizing, bin = FFMPEG } = {}) {
+  const child = spawn(bin, args, { windowsHide: true });
   let stderr = '';
   let buf = '';
+  let stopped = null; // 'cancelled' | 'stalled'
+  let finalizing = false;
+  let pos = 0; // segundos já exportados
+  let idle = 0; // segundos sem avançar
+  const last = {};
   child.stdout.on('data', (d) => {
     buf += d.toString();
     const lines = buf.split(/\r?\n/);
     buf = lines.pop();
     for (const line of lines) {
-      const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
-      if (m && total > 0) onProgress(Math.min(1, Number(m[1]) / 1e6 / total));
+      const kv = /^(frame|total_size|out_time_us|out_time_ms)=\s*(\d+)/.exec(line);
+      if (!kv) continue;
+      if (last[kv[1]] !== kv[2]) { last[kv[1]] = kv[2]; idle = 0; }
+      if (kv[1].startsWith('out_time') && total > 0) {
+        pos = Number(kv[2]) / 1e6;
+        onProgress(Math.min(1, pos / total));
+      }
     }
   });
-  child.stderr.on('data', (d) => { stderr += d.toString(); if (stderr.length > 200000) stderr = stderr.slice(-100000); });
-  const done = new Promise((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (code === 0) resolve();
-      else {
-        const e = new Error(code === null ? 'Exportação cancelada.' : 'O FFmpeg encontrou um erro.');
-        e.details = stderr.split('\n').slice(-25).join('\n');
-        e.cancelled = code === null || child.killed;
-        reject(e);
-      }
-    });
+  child.stderr.on('data', (d) => {
+    stderr += d.toString();
+    if (stderr.length > 200000) stderr = stderr.slice(-100000);
+    if (!finalizing && /Starting second pass/.test(stderr)) {
+      finalizing = true;
+      if (onFinalizing) onFinalizing();
+    }
   });
-  return { done, cancel: () => { try { child.kill('SIGKILL'); } catch (_) {} } };
+  let stop;
+  const done = new Promise((resolve, reject) => {
+    // conta os segundos em vez de comparar horários: se o computador dormir, não parece travamento
+    const timer = watchdog && setInterval(() => {
+      if (finalizing || stopped) return;
+      const nearEnd = total > 0 && (pos / total >= 0.97 || (pos > 0 && total - pos < 3));
+      if (++idle >= (nearEnd ? STALL_END_S : STALL_MID_S)) stop('stalled');
+    }, 1000);
+    let killTimer = null;
+    const finish = (code, err) => {
+      clearInterval(timer);
+      clearTimeout(killTimer);
+      if (code === 0 && !stopped) return resolve();
+      const e = err || new Error(stopped === 'cancelled' ? 'Exportação cancelada.'
+        : stopped === 'stalled' ? 'A exportação parou de avançar.' : 'O FFmpeg encontrou um erro.');
+      e.details = stderr.split('\n').slice(-25).join('\n');
+      e.cancelled = stopped === 'cancelled';
+      e.stalled = stopped === 'stalled';
+      reject(e);
+    };
+    stop = (why) => {
+      if (stopped) return;
+      stopped = why;
+      try { child.kill('SIGKILL'); } catch (_) { /* já terminou */ }
+      // preso dentro do driver, o processo pode demorar a morrer: não deixa a tela esperando
+      killTimer = setTimeout(() => finish(null), 5000);
+    };
+    child.on('error', (err) => finish(null, err));
+    child.on('close', (code) => finish(code));
+  });
+  return { done, cancel: () => stop('cancelled') };
 }
 
 /**

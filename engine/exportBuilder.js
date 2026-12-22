@@ -477,7 +477,7 @@ function formatSize(bytes, approx = true) {
   return pre + (gb < 10 ? gb.toFixed(1) : String(Math.round(gb))).replace('.', ',') + ' GB';
 }
 
-const api = { buildExport, estimateSize, formatSize, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
+const api = { buildExport, videoEncoderArgs, estimateSize, formatSize, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCEngine = api; // a interface usa as mesmas contas na prévia
 })();

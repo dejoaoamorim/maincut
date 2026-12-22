@@ -78,7 +78,7 @@ contextBridge.exposeInMainWorld('mc', {
   subsSaveSrt: (text, name) => invoke('subs:save-srt', text, name),
   subsOpenSrt: () => invoke('subs:open-srt'),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress', 'proxy:progress'];
+    const allowed = ['export:progress', 'export:finalizing', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress', 'proxy:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);

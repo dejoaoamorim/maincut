@@ -344,6 +344,9 @@ ipcMain.handle('export:run', async (_e, payload) => {
   const started = Date.now();
   currentExport = ff.runWithProgress(built.args, built.total, (p) => {
     if (win) win.webContents.send('export:progress', p);
+  }, {
+    watchdog: built.args.some((a) => /^h264_(nvenc|qsv|amf)$/.test(a)), // só a placa de vídeo trava assim
+    onFinalizing: () => { if (win) win.webContents.send('export:finalizing'); },
   });
   try {
     await currentExport.done;
@@ -351,7 +354,11 @@ ipcMain.handle('export:run', async (_e, payload) => {
     try { bytes = fs.statSync(opts.output).size; } catch (_) {}
     return { output: opts.output, seconds: (Date.now() - started) / 1000, bytes };
   } catch (err) {
-    return { error: err.message, details: err.details || '', cancelled: !!err.cancelled };
+    // não deixa para trás um arquivo pela metade, que não abre (só se esta exportação chegou a gravar nele)
+    try {
+      if (fs.statSync(opts.output).mtimeMs >= started - 2000) await fs.promises.rm(opts.output, { force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (_) { /* nem chegou a ser criado, ou está em uso */ }
+    return { error: err.message, details: err.details || '', cancelled: !!err.cancelled, stalled: !!err.stalled };
   } finally {
     currentExport = null;
     fs.rm(jobDir, { recursive: true, force: true }, () => {});

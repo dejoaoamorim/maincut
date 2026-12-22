@@ -49,7 +49,16 @@
   const factors = (() => {
     try { return JSON.parse(localStorage.getItem(FACTOR_KEY) || '{}'); } catch (_) { return {}; }
   })();
-  const resolvedEncoder = () => (opt.encoder === 'auto' ? (encoders || ['libx264'])[0] : opt.encoder);
+  // placas que travaram numa exportação neste computador: o Automático não usa mais (dá para escolher à mão)
+  const STALLED_KEY = 'mc.stalledEncoders';
+  let stalled = (() => {
+    try { return [].concat(JSON.parse(localStorage.getItem(STALLED_KEY) || '[]')); } catch (_) { return []; }
+  })();
+  function markStalled(encoder, bad) {
+    stalled = stalled.filter((e) => e !== encoder).concat(bad ? encoder : []);
+    try { localStorage.setItem(STALLED_KEY, JSON.stringify(stalled)); } catch (_) {}
+  }
+  const resolvedEncoder = () => (opt.encoder === 'auto' ? (encoders || []).find((e) => !stalled.includes(e)) || 'libx264' : opt.encoder);
   const factorKey = (format, encoder) => format + '|' + (format === 'mp4' || format === 'mov' ? encoder : '');
   function rawEstimate(o = {}) {
     const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
@@ -160,23 +169,13 @@
       <div class="progress"><div id="expBar"></div></div>
       <div class="export-info"><span id="expPct">0%</span><span id="expEta">calculando…</span></div></div>
       <footer><button class="secondary" data-x="cancel">Cancelar</button></footer></div>`;
-    const t0 = performance.now();
     const offStage = window.mc.on('export:stage', ({ label, p }) => {
       const h = root.querySelector('.modal header');
       if (h) h.textContent = p >= 1 ? 'Exportando…' : label;
       const bar = document.getElementById('expBar');
       if (bar && p < 1) { bar.style.width = (p * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(p * 100) + '%'; }
     });
-    const off = window.mc.on('export:progress', (pr) => {
-      const hh = root.querySelector('.modal header');
-      if (hh && hh.textContent !== 'Exportando…') hh.textContent = 'Exportando…';
-      const bar = document.getElementById('expBar');
-      if (!bar) return;
-      bar.style.width = (pr * 100).toFixed(1) + '%';
-      document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%';
-      const el = (performance.now() - t0) / 1000;
-      if (pr > 0.02) document.getElementById('expEta').textContent = 'faltam ~' + MC.fmtTime((el / pr) * (1 - pr), false);
-    });
+    const off = watchProgress();
     const job = {
       project: MC.clone(cut.project),
       opts: { W, H, fps: opt.fps, format: opt.format, quality: opt.quality, encoder, output, lead: cut.lead, duration: cut.duration },
@@ -186,22 +185,47 @@
     off();
     offStage();
     if (res.error && !res.cancelled && encoder !== 'libx264' && opt.format !== 'webm') {
-      // placa de vídeo falhou: tenta de novo pelo processador
-      MC.toast('A placa de vídeo falhou; exportando pelo processador…', 3500);
-      encoders = (encoders || []).filter((e) => e !== encoder);
+      // placa de vídeo falhou ou travou: tenta de novo pelo processador
+      MC.toast(res.stalled ? 'A placa de vídeo parou de responder; exportando de novo pelo processador…' : 'A placa de vídeo falhou; exportando pelo processador…', 6000);
       opt.encoder = 'auto';
+      if (res.stalled) {
+        markStalled(encoder, true);
+        try { localStorage.setItem('mc.export', JSON.stringify(opt)); } catch (_) {}
+      } else encoders = (encoders || []).filter((e) => e !== encoder);
       return runRetry(job);
     }
+    if (!res.error && stalled.includes(encoder)) markStalled(encoder, false); // voltou a funcionar (driver novo)
     learnFactor(factorKey(opt.format, encoder), rawEstimate({ encoder }), res.bytes);
     showResult(res, output);
     return res;
   }
 
-  async function runRetry(job) {
-    const off = window.mc.on('export:progress', (pr) => {
+  /** Mostra o andamento na janela; devolve a função que para de acompanhar. */
+  function watchProgress() {
+    const t0 = performance.now();
+    const show = (pr, eta) => {
+      const hh = root.querySelector('.modal header');
       const bar = document.getElementById('expBar');
-      if (bar) { bar.style.width = (pr * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%'; }
-    });
+      if (!bar) return;
+      if (hh && hh.textContent !== 'Exportando…') hh.textContent = 'Exportando…';
+      bar.style.width = (pr * 100).toFixed(1) + '%';
+      document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%';
+      document.getElementById('expEta').textContent = eta;
+    };
+    let finalizing = false;
+    const offs = [
+      window.mc.on('export:progress', (pr) => {
+        if (finalizing) return;
+        const el = (performance.now() - t0) / 1000;
+        show(pr, pr >= 0.99 ? 'finalizando o arquivo…' : pr > 0.02 ? 'faltam ~' + MC.fmtTime((el / pr) * (1 - pr), false) : 'calculando…');
+      }),
+      window.mc.on('export:finalizing', () => { finalizing = true; show(1, 'finalizando o arquivo…'); }),
+    ];
+    return () => offs.forEach((f) => f());
+  }
+
+  async function runRetry(job) {
+    const off = watchProgress();
     const res = await window.mc.runExport({ ...job, opts: { ...job.opts, encoder: 'libx264' } });
     off();
     learnFactor(factorKey(opt.format, 'libx264'), rawEstimate({ encoder: 'libx264' }), res.bytes);
@@ -250,7 +274,7 @@
     const keep = { ...opt };
     whole = wholeTimeline;
     Object.assign(opt, o || {});
-    try { return await run(output); } finally { Object.assign(opt, keep); }
+    try { return await run(output); } finally { Object.assign(opt, keep); if (stalled.includes(opt.encoder)) opt.encoder = 'auto'; }
   };
 
   MC.openExport = async () => {
