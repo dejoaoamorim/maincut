@@ -225,6 +225,10 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 .clip .fade.out { right: 0; background: linear-gradient(to left, rgba(0, 0, 0, 0.55), transparent); }
 .clip.muted-audio .wave { opacity: 0.25; }
 .lane.hidden-track .clip, .lane.muted-track .clip { filter: grayscale(0.8) brightness(0.6); }
+/* mover a timeline inteira (B): qualquer ponto das trilhas arrasta tudo */
+#lanes.move-all, #lanes.move-all .clip, #lanes.move-all .handle, #lanes.move-all .kf-mark { cursor: ew-resize; }
+#lanes.move-all .lane:not(.locked-track) .clip { border-color: var(--brand-hi); }
+#tlToolbar button.icon.on { color: #fff; background: var(--brand-soft); }
 /* trilha bloqueada (cadeado): listrada e opaca, os clipes não respondem ao mouse */
 .lane.locked-track .clip { opacity: 0.45; cursor: default; }
 .lane.locked-track::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none;

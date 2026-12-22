@@ -253,6 +253,7 @@
     markIn: MC.markIn,
     markOut: MC.markOut,
     clearMarks: MC.clearMarks,
+    moveAll: MC.toggleMoveAll,
     duplicate: MC.duplicateSelected,
     repeat: MC.repeatSelected,
     delete: MC.deleteSelected,
@@ -280,7 +281,7 @@
     copy: MC.copySelected,
     paste: MC.pasteClips,
     selectAll: () => { S.selection = new Set(S.project.clips.filter((c) => !MC.clipLocked(c)).map((c) => c.id)); MC.emit('selection'); },
-    deselect: () => { S.selection.clear(); MC.emit('selection'); },
+    deselect: () => { MC.setMoveAll(false); S.selection.clear(); MC.emit('selection'); },
     back1s: () => step(-1),
     fwd1s: () => step(1),
     frameBack: () => step(-1 / fps()),
@@ -306,6 +307,7 @@
     t('[data-action="markIn"]', 'Marcar início do trecho a exportar', 'markIn');
     t('[data-action="markOut"]', 'Marcar fim do trecho a exportar', 'markOut');
     t('[data-action="clearMarks"]', 'Limpar marcação do trecho', 'clearMarks');
+    t('[data-action="moveAll"]', 'Mover a timeline inteira: arraste para frente ou para trás', 'moveAll');
     t('[data-action="duplicate"]', 'Duplicar', 'duplicate');
     t('[data-action="delete"]', 'Excluir', 'delete');
     t('[data-action="play"]', 'Reproduzir / pausar', 'play');

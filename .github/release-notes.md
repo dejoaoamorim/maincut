@@ -2,6 +2,7 @@
 
 **Novidades da 0.7.8**
 - Exportar só um trecho: aperte I para marcar o início e O para marcar o fim (ou use os botões { } ao lado da tesoura). Com um trecho marcado, a exportação sai só com ele; sem marca, sai a timeline inteira como sempre. Ctrl+Shift+X limpa a marcação, e na janela Exportar dá para escolher entre o trecho e a timeline inteira
+- Mover a timeline inteira: o botão novo ao lado da tesoura (ou a tecla B) liga a ferramenta; arraste em qualquer ponto das trilhas para levar todos os clipes juntos para frente ou para trás, sem mudar a distância entre eles. Trilhas com cadeado ficam paradas. B de novo ou Esc desliga
 
 **Novidades da 0.7.7**
 - Painel Mídia: o arquivo que está em uso na timeline mostra o selo "Usando" (vale para todas as timelines do projeto)

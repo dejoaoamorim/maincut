@@ -392,6 +392,7 @@
 
   lanes.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (moveAllOn) { startMoveAll(e); return; }
     let clipEl = e.target.closest('.clip');
     if (clipEl && clipEl.closest('.locked-track')) clipEl = null; // trilha bloqueada: clipes não se mexem
     if (!clipEl) {
@@ -431,6 +432,76 @@
     if (clip && clip.type === 'text') MC.emit('focusText');
     if (clip && clip.type === 'group') MC.emit('editGroup', clip.id);
   });
+
+  // ---------- mover a timeline inteira (B) ----------
+  let moveAllOn = false;
+  /** Liga ou desliga a ferramenta: com ela ligada, arrastar em qualquer ponto das trilhas move tudo junto. */
+  MC.setMoveAll = (on) => {
+    moveAllOn = on;
+    lanes.classList.toggle('move-all', on);
+    document.querySelector('[data-action="moveAll"]').classList.toggle('on', on);
+  };
+  MC.toggleMoveAll = () => MC.setMoveAll(!moveAllOn);
+
+  /**
+   * Arrasta os clipes de todas as trilhas juntos, mantendo a distância entre eles. Trilhas bloqueadas
+   * ficam paradas; as marcas I/O acompanham os clipes, para o trecho a exportar continuar o mesmo.
+   */
+  function startMoveAll(e) {
+    MC.pause();
+    const moving = S.project.clips.filter((c) => !MC.clipLocked(c));
+    const orig = moving.map((c) => ({ c, start: c.start }));
+    const range = S.project.range && { ...S.project.range };
+    const first = Math.min(...moving.map((c) => c.start));
+    const last = Math.max(...moving.map((c) => c.start + c.length));
+    // ímã: as pontas do conjunto e as bordas do clipe agarrado, no cursor, no zero e nos clipes parados
+    const grabbedEl = e.target.closest('.clip');
+    const grabbed = grabbedEl && moving.find((c) => c.id === grabbedEl.dataset.id);
+    const edges = grabbed ? [grabbed.start, grabbed.start + grabbed.length, first, last] : [first, last];
+    const stops = [0, S.time];
+    for (const c of S.project.clips) if (MC.clipLocked(c)) stops.push(c.start, c.start + c.length);
+    let started = false;
+    let atStart = false; // tentou ir além do início da timeline
+    const move = (ev) => {
+      if (!started && Math.abs(ev.clientX - e.clientX) < 3) return;
+      if (!moving.length) return;
+      if (!started) { started = true; MC.beginEdit(); }
+      const want = tx(ev.clientX - e.clientX);
+      let dt = want, snapped = null;
+      if (S.snap) {
+        let best = tx(8);
+        for (const edge of edges) for (const s of stops) {
+          const off = Math.abs(s - edge - want);
+          if (off < best) { best = off; dt = s - edge; snapped = s; }
+        }
+      }
+      atStart = first < 1e-4 && want < 0;
+      if (first + dt < 0) { dt = -first; snapped = 0; }
+      showSnap(snapped);
+      for (const o of orig) o.c.start = o.start + dt;
+      if (range) moveMarks(range, dt);
+      MC.emit('change', { live: true });
+    };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      showSnap(null);
+      if (started) {
+        MC.endEdit();
+        if (atStart) MC.toast('A timeline já começa no início. Arraste para a direita para abrir espaço.');
+      } else if (Math.abs(ev.clientX - e.clientX) < 3) MC.seek(timeFromEvent(ev)); // clique sem arrastar: só leva o cursor
+      else MC.toast(S.project.clips.length ? 'Todas as trilhas com clipes estão bloqueadas.' : 'A timeline está vazia.');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  /** Marcas I/O deslocadas em dt a partir de `range`; um trecho que sairia inteiro pela esquerda some. */
+  function moveMarks(range, dt) {
+    const r = {};
+    for (const side of ['in', 'out']) if (range[side] != null) r[side] = Math.max(0, range[side] + dt);
+    if (r.out != null && r.out - (r.in || 0) < 0.01) delete S.project.range;
+    else S.project.range = r;
+  }
 
   function startMove(e, clip) {
     const startX = e.clientX;
