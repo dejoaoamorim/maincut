@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, net, nativeImage } = r
 const path = require('path');
 const fs = require('fs');
 const ff = require('./engine/ffmpeg');
-const { buildExport } = require('./engine/exportBuilder');
+const { exportProject } = require('./engine/chunks');
 
 let win = null;
 let currentExport = null;
@@ -351,19 +351,6 @@ ipcMain.handle('export:run', async (_e, payload) => {
       return { error: err.message, details: '' };
     }
   }
-  // trilhas de legendas: um único vídeo (lista do concat) em vez de um arquivo por legenda
-  const subtitleLists = {};
-  if (typeof textFiles.__blank === 'string') {
-    const { concatList } = require('./engine/subtitles');
-    for (const track of project.tracks.filter((t) => t.subtitles && !t.hidden)) {
-      const clips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
-      if (!clips.length || !clips.every((c) => typeof textFiles[c.id] === 'string')) continue;
-      const total = project.clips.reduce((e, c) => Math.max(e, c.start + c.length), 0);
-      const list = path.join(jobDir, `legendas-${track.id}.txt`);
-      fs.writeFileSync(list, concatList(clips.map((c) => ({ file: textFiles[c.id], start: c.start, length: c.length })), textFiles.__blank, total), 'utf8');
-      subtitleLists[track.id] = list;
-    }
-  }
   // LUTs: cada arquivo + intensidade vira um .cube pronto (misturado com a imagem original)
   const lutFiles = {};
   const { lutKey } = require('./engine/effects');
@@ -395,14 +382,9 @@ ipcMain.handle('export:run', async (_e, payload) => {
   } finally {
     currentExport = null;
   }
-  const filterFile = path.join(jobDir, 'filter.txt');
-  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles, reversed, smoothed });
-  fs.writeFileSync(filterFile, built.filter, 'utf8');
   const started = Date.now();
-  currentExport = ff.runWithProgress(built.args, built.total, (p) => {
-    if (win) win.webContents.send('export:progress', p);
-  }, {
-    watchdog: built.args.some((a) => /^h264_(nvenc|qsv|amf)$/.test(a)), // só a placa de vídeo trava assim
+  currentExport = exportProject(project, { ...opts, textFiles, stems, lutFiles, reversed, smoothed }, jobDir, {
+    onProgress: (p) => { if (win) win.webContents.send('export:progress', p); },
     onFinalizing: () => { if (win) win.webContents.send('export:finalizing'); },
   });
   try {

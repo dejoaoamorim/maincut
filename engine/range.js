@@ -94,7 +94,7 @@ function cutProject(project, range, fps) {
   return { project: { ...project, clips }, lead: range.start - from, duration: range.end - range.start };
 }
 
-const api = { cutProject };
+const api = { cutProject, safeStart };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCRange = api;
 })();

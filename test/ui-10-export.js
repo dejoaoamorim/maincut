@@ -95,6 +95,19 @@ app.on('browser-window-created', (_e, win) => {
       ok('estimativa corrigida chega perto do real', Math.abs(after - real) < Math.abs(before - real) && after / real > 0.7 && after / real < 1.4,
         `antes ${(before / 1048576).toFixed(1)} MB, depois ${(after / 1048576).toFixed(1)} MB, real ${(real / 1048576).toFixed(1)} MB`);
       await shot('03-estimativa-corrigida.png');
+      await js(`document.querySelector('[data-x="close"]').click()`);
+
+      // 4) timeline picotada em muitos clipes: sai em partes, com a mesma duração e o andamento só para a frente
+      await js(`(() => {
+        const p = MC.state.project, c = p.clips[0];
+        p.clips = Array.from({ length: 24 }, (_, i) => ({ ...MC.clone(c), id: 'pic' + i, start: i * 0.5, inPoint: (i * 5 % 23) * 0.5, length: 0.5 }));
+        window.__p = []; window.__off = window.mc.on('export:progress', (v) => window.__p.push(v));
+      })()`);
+      const many = path.join(outDir, 'picotado.mp4');
+      const r2 = await js(`MC.exportTo(${JSON.stringify(many)}, { format: 'mp4', res: 480, quality: 'leve', fps: 30, encoder: 'libx264' })`);
+      const info = r2.error ? {} : await ff.probe(many);
+      ok('exporta muitos clipes em partes', !r2.error && Math.abs(info.duration - 12) < 0.1 && info.hasAudio, r2.error || String(info.duration));
+      ok('o andamento não volta para trás', await js(`window.__off(), window.__p.length > 3 && window.__p.every((v, i, a) => !i || v >= a[i - 1])`));
     } catch (err) {
       errors.push('ERRO DO TESTE: ' + err.message);
     }

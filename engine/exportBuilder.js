@@ -111,6 +111,8 @@ function projectDuration(project) {
  * @param {object} opts { W, H, fps, format, encoder, output, textFiles: {clipId: pngPath},
  *   reversed: {clipId: {path, to}} (cópias invertidas dos vídeos em reverso),
  *   smoothed: {clipId: {path}} (cópias com o movimento suavizado, já na velocidade do clipe),
+ *   part?: 'video' (só a imagem, exatamente `frames` quadros) ou 'audio' (só o som, sem compressão), para a
+ *   exportação em partes de engine/chunks.js; grain? granulação em alguma das partes;
  *   lead?, duration? } — trecho recortado por engine/range.js: descarta `lead` segundos e exporta `duration`
  * @returns {{ args: string[], filter: string, total: number }}
  */
@@ -118,7 +120,8 @@ function buildExport(project, opts) {
   const { W, H } = opts;
   const fps = opts.fps || 30;
   const format = opts.format || 'mp4';
-  const audioOnly = format === 'mp3' || format === 'wav';
+  const audioOnly = opts.part === 'audio' || (!opts.part && (format === 'mp3' || format === 'wav'));
+  const videoOnly = opts.part === 'video';
   const mediaById = Object.fromEntries(project.media.map((m) => [m.id, m]));
   const trackOrder = project.tracks.map((t) => t.id);
   const trackById = Object.fromEntries(project.tracks.map((t) => [t.id, t]));
@@ -143,7 +146,7 @@ function buildExport(project, opts) {
       const file = opts.textFiles && opts.textFiles[clip.id];
       if (!file) throw new Error('Imagem do gráfico não foi gerada: ' + clip.id);
       if (typeof file === 'string') inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length, 3), '-i', file]);
-      else inputs.push(['-framerate', String(fps), '-start_number', '0', '-i', file.pattern]); // animação quadro a quadro
+      else inputs.push(['-framerate', String(fps), '-start_number', String(file.start || 0), '-i', file.pattern]); // animação quadro a quadro
     } else {
       const m = mediaById[clip.mediaId];
       if (!m) throw new Error('Arquivo de mídia não encontrado no projeto.');
@@ -153,7 +156,7 @@ function buildExport(project, opts) {
       } else if (TIME().smoothing(clip)) {
         const s = opts.smoothed && opts.smoothed[clip.id];
         if (!s) throw new Error('A cópia com o movimento suavizado não foi gerada: ' + clip.id);
-        inputs.push([...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-i', s.path]);
+        inputs.push([...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), ...(s.from ? ['-ss', num(s.from, 3)] : []), '-i', s.path]);
       } else if (clip.type === 'video' && TIME().reversed(clip)) {
         const r = opts.reversed && opts.reversed[clip.id];
         if (!r) throw new Error('A cópia invertida do vídeo não foi gerada: ' + clip.id);
@@ -171,7 +174,7 @@ function buildExport(project, opts) {
   // ---------- vídeo ----------
   let last = null;
   if (!audioOnly) {
-    filters.push(`color=c=${hexColor(project.canvas.bg)}:s=${W}x${H}:r=${fps}:d=${num(total, 3)},format=yuv420p[base]`);
+    filters.push(`color=c=${hexColor(project.canvas.bg)}:s=${W}x${H}:r=${fps}:d=${num(total + (videoOnly ? 0.1 : 0), 3)},format=yuv420p[base]`);
     last = 'base';
     let k = 0;
     for (const track of visualTracks) {
@@ -331,7 +334,7 @@ function buildExport(project, opts) {
   // ---------- áudio ----------
   const audioLabels = [];
   let a = 0;
-  for (const clip of project.clips) {
+  for (const clip of videoOnly ? [] : project.clips) {
     const track = trackById[clip.trackId];
     if (!track || track.muted) continue;
     if (clip.type !== 'video' && clip.type !== 'audio') continue;
@@ -342,7 +345,9 @@ function buildExport(project, opts) {
     // voz removida ou isolada: o som vem do áudio separado pela IA (mesma duração do original)
     const stem = (au.voice === 'remove' || au.voice === 'isolate') && opts.stems && opts.stems[clip.mediaId];
     let idx;
-    if (stem || TIME().smoothing(clip) || (clip.type === 'video' && TIME().reversed(clip))) { // as cópias preparadas não têm som
+    // numa transição a imagem é cortada no ponto exato, e o FFmpeg 6.1 fechava o arquivo ali: o som perdia os últimos 30 ms
+    const e = !audioOnly && clip.type === 'video' && tplan[clip.id];
+    if (stem || (e && (e.in || e.out)) || TIME().smoothing(clip) || (clip.type === 'video' && TIME().reversed(clip))) { // as cópias preparadas não têm som
       idx = inputs.length;
       const srcLen = clip.length * (clip.speed || 1);
       inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', !stem ? m.path : au.voice === 'remove' ? stem.music : stem.voice]);
@@ -376,13 +381,17 @@ function buildExport(project, opts) {
     a++;
   }
   const acut = lead ? `atrim=${num(lead)}:${num(total)},asetpts=PTS-STARTPTS` : `atrim=0:${num(total, 3)}`;
-  if (audioLabels.length === 0) {
+  // silêncio só até o fim: com o apad sem limite, o FFmpeg 7 às vezes não percebe que acabou e roda para sempre
+  const pad = `apad=whole_dur=${num(total, 3)}`;
+  if (videoOnly) {
+    // o som é misturado à parte
+  } else if (audioLabels.length === 0) {
     filters.push(`anullsrc=r=48000:cl=stereo,${acut}[aout]`);
   } else if (audioLabels.length === 1) {
-    filters.push(`[${audioLabels[0]}]apad,${acut}[aout]`);
+    filters.push(`[${audioLabels[0]}]${pad},${acut}[aout]`);
   } else {
     filters.push(
-      `${audioLabels.map((l) => `[${l}]`).join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0:dropout_transition=0,apad,${acut}[aout]`
+      `${audioLabels.map((l) => `[${l}]`).join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0:dropout_transition=0,${pad},${acut}[aout]`
     );
   }
 
@@ -392,24 +401,38 @@ function buildExport(project, opts) {
   for (const inp of inputs) args.push(...inp);
   args.push('-filter_complex_script', opts.filterFile || 'FILTER_FILE');
   if (!audioOnly) args.push('-map', '[vout]');
-  args.push('-map', '[aout]', '-t', num(length, 3));
+  if (videoOnly) args.push('-frames:v', String(opts.frames));
+  else args.push('-map', '[aout]', '-t', num(length, 3));
 
-  if (format === 'mp3') {
-    args.push('-c:a', 'libmp3lame', '-q:a', '2');
-  } else if (format === 'wav') {
-    args.push('-c:a', 'pcm_s16le');
+  if (opts.part === 'audio') {
+    args.push('-c:a', 'pcm_f32le', '-rf64', 'auto', '-f', 'wav'); // em ponto flutuante a soma passa de 100% sem estourar
+  } else if (audioOnly) {
+    args.push(...outputArgs(format));
   } else if (format === 'webm') {
     args.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', '32', '-b:v', '0');
-    args.push('-pix_fmt', 'yuv420p', '-r', String(fps), '-c:a', 'libopus', '-b:a', '160k');
+    args.push('-pix_fmt', 'yuv420p', '-r', String(fps));
+    if (!videoOnly) args.push(...outputArgs(format));
   } else {
     args.push(...videoEncoderArgs(opts.encoder || 'libx264', opts.quality || 'alta'));
     // com granulação, o x264 é ajustado para não alisar o grão
-    if ((opts.encoder || 'libx264') === 'libx264' && project.clips.some((c) => c.adjust && c.adjust.grain > 0)) args.push('-tune', 'grain');
-    args.push('-pix_fmt', 'yuv420p', '-r', String(fps), '-c:a', 'aac', '-b:a', '192k');
-    if (format === 'mp4') args.push('-movflags', '+faststart');
+    if ((opts.encoder || 'libx264') === 'libx264' && (opts.grain || project.clips.some((c) => c.adjust && c.adjust.grain > 0))) args.push('-tune', 'grain');
+    args.push('-pix_fmt', 'yuv420p', '-r', String(fps));
+    if (videoOnly) args.push('-video_track_timescale', '90000', '-f', 'mp4');
+    else args.push(...outputArgs(format));
   }
   args.push('-progress', 'pipe:1', '-nostats', opts.output || 'OUTPUT');
   return { args, filter, total: length };
+}
+
+/** Compressão do som e ajustes do arquivo final, por formato. */
+function outputArgs(format) {
+  switch (format) {
+    case 'mp3': return ['-c:a', 'libmp3lame', '-q:a', '2'];
+    case 'wav': return ['-c:a', 'pcm_s16le'];
+    case 'webm': return ['-c:a', 'libopus', '-b:a', '160k'];
+    case 'mov': return ['-c:a', 'aac', '-b:a', '192k'];
+    default: return ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
+  }
 }
 
 /** Deslocamento da transição/animação na overlay: centro + fração da tela (expressão em t). */
@@ -491,7 +514,7 @@ function formatSize(bytes, approx = true) {
   return pre + (gb < 10 ? gb.toFixed(1) : String(Math.round(gb))).replace('.', ',') + ' GB';
 }
 
-const api = { buildExport, videoEncoderArgs, estimateSize, formatSize, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
+const api = { buildExport, outputArgs, videoEncoderArgs, estimateSize, formatSize, clipGeometry, outputSize, eqValues, projectDuration, noiseLevel, noiseFilters, NOISE_LEVELS, REF_H };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCEngine = api; // a interface usa as mesmas contas na prévia
 })();

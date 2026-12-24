@@ -50,7 +50,8 @@
     try { return JSON.parse(localStorage.getItem(FACTOR_KEY) || '{}'); } catch (_) { return {}; }
   })();
   // placas que travaram numa exportação neste computador: o Automático não usa mais (dá para escolher à mão)
-  const STALLED_KEY = 'mc.stalledEncoders';
+  // (chave nova: até a 0.8.4 timelines grandes não chegavam a começar, e a culpa caía na placa)
+  const STALLED_KEY = 'mc.stalledEncoders2';
   let stalled = (() => {
     try { return [].concat(JSON.parse(localStorage.getItem(STALLED_KEY) || '[]')); } catch (_) { return []; }
   })();
@@ -199,7 +200,9 @@
       const h = root.querySelector('.modal header');
       if (h) h.textContent = p >= 1 ? 'Exportando…' : label;
       const bar = document.getElementById('expBar');
-      if (bar && p < 1) { bar.style.width = (p * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(p * 100) + '%'; }
+      // terminada a etapa, a barra volta a zero: daqui em diante ela é da exportação
+      const q = p < 1 ? p : 0;
+      if (bar) { bar.style.width = (q * 100).toFixed(1) + '%'; document.getElementById('expPct').textContent = Math.floor(q * 100) + '%'; }
     });
     const off = watchProgress();
     const job = {
@@ -238,6 +241,7 @@
       document.getElementById('expPct').textContent = Math.floor(pr * 100) + '%';
       document.getElementById('expEta').textContent = eta;
     };
+    show(0, 'calculando…'); // numa segunda tentativa, apaga o andamento da primeira
     let finalizing = false;
     const offs = [
       window.mc.on('export:progress', (pr) => {
