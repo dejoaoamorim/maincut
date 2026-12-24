@@ -149,17 +149,98 @@
   /** Tenta de novo as cópias que falharam. */
   MC.retryReverse = () => forget((e) => e.state !== 'error');
   /** Para as cópias em andamento (ex.: ao abrir outro projeto). */
-  MC.resetReverse = () => { window.mc.reverseCancel(); forget((e) => e.state === 'ready'); };
+  MC.resetReverse = () => { window.mc.reverseCancel(); forget((e) => e.state === 'ready'); window.mc.smoothCancel(); forgetSmooth((e) => e.state === 'ready'); };
   /** Solta todas as cópias, para poderem ser apagadas; devolve a função que volta a permitir pedidos. */
-  MC.dropReverse = () => { revHold = true; window.mc.reverseCancel(); forget(() => false); return () => { revHold = false; needsDraw = true; }; };
+  MC.dropReverse = () => {
+    revHold = true;
+    window.mc.reverseCancel(); forget(() => false);
+    window.mc.smoothCancel(); forgetSmooth(() => false);
+    return () => { revHold = false; needsDraw = true; };
+  };
 
-  /** Tempo do elemento de vídeo que mostra o tempo `mt` do arquivo. */
-  const elTime = (rev, mt) => (rev ? Math.max(0, rev.end - mt) : mt);
+  // ---------- movimento suave (mesclagem de quadros e fluxo óptico) ----------
+  // A prévia toca uma cópia do trecho já na velocidade do clipe (engine/smooth.js), com uma pequena
+  // sobra de cada lado. Até ela ficar pronta, toca o vídeo com a velocidade mudada, sem suavizar.
+  const smooths = []; // { id, path, from, to, speed, mode, fps, state: 'loading'|'ready'|'error', p, file }
+  const SMOOTH_MARGIN = 0.5;
+  let smoothSeq = 0;
+  const forgetSmooth = (keep) => { for (let i = smooths.length - 1; i >= 0; i--) if (!keep(smooths[i])) smooths.splice(i, 1); };
+  window.mc.on('smooth:progress', ({ id, p }) => {
+    const e = smooths.find((x) => x.id === id);
+    if (e) { e.p = p; MC.emit('smooth'); }
+  });
+  /** Trecho que a cópia do clipe precisa ter: do arquivo ou, no reverso, da cópia invertida `rev`. */
+  function smoothWant(clip, media, rev) {
+    const a = clip.inPoint || 0, b = MCTime.outPoint(clip);
+    return {
+      path: rev ? rev.file : media.path, from: rev ? Math.max(0, rev.end - b) : a, to: rev ? rev.end - a : b,
+      speed: clip.speed, mode: MCTime.smoothing(clip), fps: MC.state.project.canvas.fps || 30, end: rev ? rev.end : media.duration,
+    };
+  }
+  const smoothFits = (e, w) => e.path === w.path && e.speed === w.speed && e.mode === w.mode && e.fps === w.fps
+    && e.from <= w.from + 1e-3 && (e.to >= w.to - 1e-3 || e.to >= w.end - 1e-3);
+  /** Cópia invertida pronta que serve ao clipe, sem pedir uma nova. */
+  const readyReversal = (clip, media) => reversals.find((e) => e.state === 'ready' && e.path === media.path && e.from <= (clip.inPoint || 0) + 1e-3 && (e.to >= MCTime.outPoint(clip) - 1e-3 || e.to >= media.duration - 1e-3));
+  /** Para as cópias que nenhum clipe usa mais (a pessoa trocou a velocidade ou a opção no meio). */
+  function dropUnusedSmooth() {
+    const wants = MC.state.project.clips.filter((c) => MCTime.smoothing(c)).map((c) => {
+      const m = MC.mediaById(c.mediaId), rev = m && MCTime.reversed(c) ? readyReversal(c, m) : null;
+      return m && (rev || !MCTime.reversed(c)) ? smoothWant(c, m, rev) : null;
+    }).filter(Boolean);
+    forgetSmooth((e) => {
+      if (e.state !== 'loading' || wants.some((w) => smoothFits(e, w))) return true;
+      window.mc.smoothCancel(e.id);
+      return false;
+    });
+  }
+  MC.on('change', (d) => { if (!(d && d.live) && smooths.some((e) => e.state === 'loading')) dropUnusedSmooth(); });
+  function smoothFor(clip, media, rev) {
+    const w = smoothWant(clip, media, rev);
+    const fits = smooths.filter((e) => smoothFits(e, w));
+    let e = fits.find((x) => x.state === 'ready') || fits[0];
+    if (e || revHold || liveEdit || MC.state.missing.has(media.id)) return e || null;
+    // meio em meio segundo, para aparar um pouco o clipe sem refazer
+    const from = Math.max(0, Math.floor((w.from - SMOOTH_MARGIN) * 2) / 2), to = Math.min(w.end, Math.ceil((w.to + SMOOTH_MARGIN) * 2) / 2);
+    e = { ...w, from, to, id: ++smoothSeq, state: 'loading', p: 0 };
+    smooths.push(e);
+    window.mc.smoothCopy({ id: e.id, file: w.path, source: rev ? w.path : MC.previewPath(media), from, to, speed: w.speed, fps: w.fps, mode: w.mode, alpha: !!media.alpha }, MC.state.path).then((r) => {
+      if (!smooths.includes(e)) return;
+      if (r.cancelled) forgetSmooth((x) => x !== e);
+      else if (r.error) e.state = 'error';
+      else Object.assign(e, { state: 'ready', p: 1, file: r.path });
+      needsDraw = true;
+      MC.emit('smooth');
+    });
+    return e;
+  }
+  /** Andamento da prévia suave de um clipe (pede a cópia, se ainda não foi pedida). */
+  MC.smoothState = (clip) => {
+    const media = MC.mediaById(clip.mediaId);
+    const rev = MCTime.reversed(clip) ? reversalFor(clip, media) : null;
+    if (rev && rev.state === 'error') return { state: 'error', p: 0 };
+    if (MCTime.reversed(clip) && !(rev && rev.state === 'ready')) return { state: 'loading', p: 0 };
+    return smoothFor(clip, media, rev) || { state: 'loading', p: 0 };
+  };
+  /** Tenta de novo as cópias que falharam. */
+  MC.retrySmooth = () => forgetSmooth((e) => e.state !== 'error');
 
-  function elementFor(clip, media, rev) {
+  /**
+   * Cópia preparada que a prévia toca no lugar do arquivo, ou null: { file, time(mt), rate }.
+   * time leva um tempo do arquivo ao tempo da cópia; rate é a velocidade com que ela toca.
+   */
+  function preparedFor(clip, media) {
+    const e = MCTime.reversed(clip) ? reversalFor(clip, media) : null;
+    const rev = e && e.state === 'ready' ? e : null;
+    if (MCTime.reversed(clip) && !rev) return null;
+    const s = MCTime.smoothing(clip) ? smoothFor(clip, media, rev) : null;
+    if (s && s.state === 'ready') return { file: s.file, time: (mt) => Math.max(0, ((rev ? rev.end - mt : mt) - s.from) / s.speed), rate: 1 };
+    return rev ? { file: rev.file, time: (mt) => Math.max(0, rev.end - mt), rate: clip.speed || 1 } : null;
+  }
+
+  function elementFor(clip, media, copy) {
     let el = els.get(clip.id);
     // vídeo pesado toca o proxy (cópia leve) quando ele fica pronto; a exportação usa o original
-    const file = rev ? rev.file : media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
+    const file = copy ? copy.file : media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
     if (el && el.dataset.src !== file) { release(els, clip.id); el = null; }
     if (!el) {
       el = document.createElement(media.type === 'audio' ? 'audio' : 'video');
@@ -257,7 +338,7 @@
   }
 
   /** Leva um elemento de mídia ao ponto certo (tocando ou parado). */
-  function drive(el, clip, active, src, playing, startAt) {
+  function drive(el, clip, active, src, playing, startAt, rate) {
     const first = startAt == null ? clip.inPoint || 0 : startAt;
     if (!active) { // pré-carrega o próximo clipe parado no primeiro quadro
       if (!el.paused) el.pause();
@@ -265,7 +346,7 @@
       return;
     }
     if (playing) {
-      const pr = (clip.speed || 1) * Math.max(0.0625, MC.state.rate || 1);
+      const pr = (rate || clip.speed || 1) * Math.max(0.0625, MC.state.rate || 1);
       if (el.playbackRate !== pr) el.playbackRate = pr;
       if (Math.abs(el.currentTime - src) > 0.3 && !el.seeking) el.currentTime = src;
       if (el.paused) el.play().catch(() => {});
@@ -288,17 +369,16 @@
       const track = MC.trackById(clip.trackId);
       const active = t >= clip.start && t < clip.start + clip.length;
       const back = clip.type === 'video' && MCTime.reversed(clip);
-      // cópia invertida pronta (toca normalmente); sem ela, `back` busca os quadros no arquivo
+      // cópia pronta, invertida ou com movimento suave (toca normalmente); sem ela, `back` busca os quadros no arquivo
       const near = t >= clip.start - 1.5 && t < clip.start + clip.length + 1.5;
-      const e = back && near ? reversalFor(clip, media) : null;
-      const rev = e && e.state === 'ready' ? e : null;
+      const copy = clip.type === 'video' && near ? preparedFor(clip, media) : null;
       const post = (tplan[clip.id] && tplan[clip.id].post) || 0;
       if (post && t >= clip.start + clip.length && t < clip.start + clip.length + post) {
         // transição: o vídeo que sai fica parado no último quadro
-        const el = elementFor(clip, media, rev);
+        const el = elementFor(clip, media, copy);
         el.muted = true;
-        const end = elTime(rev, MCTime.at(clip, clip.length));
-        const last = back && !rev ? end : end - 1 / 30;
+        const end = MCTime.at(clip, clip.length);
+        const last = copy ? copy.time(end) - 1 / 30 : back ? end : end - 1 / 30;
         drive(el, clip, false, last, false, last);
         continue;
       }
@@ -312,20 +392,20 @@
       const silent = !media.hasAudio || (clip.audio && clip.audio.muted) || (track && track.muted);
       const fx = !silent && soundFx(clip);
       const fxFile = fx ? processedFileFor(media, fx) : null;
-      // no reverso a imagem vem de uma cópia sem som (ou aos saltos): o som toca à parte
-      const cleanFile = fxFile || (back && !silent ? media.path : null);
+      // a imagem vem de uma cópia sem som (ou, no reverso, aos saltos): o som toca à parte
+      const cleanFile = fxFile || ((back || copy) && !silent ? media.path : null);
       const gain = fadeGain(clip, local);
 
       // vídeo (ou o áudio original enquanto o limpo não fica pronto)
       if (clip.type === 'video' || !cleanFile) {
-        const el = elementFor(clip, media, rev);
+        const el = elementFor(clip, media, copy);
         el.muted = !!silent || !!cleanFile || !active;
         setGain(el, gain);
-        if (back && !rev) {
+        if (copy) drive(el, clip, active, copy.time(MCTime.at(clip, local)), playing, copy.time(MCTime.at(clip, 0)), copy.rate);
+        else if (back) {
           const frame = (mt) => Math.max(clip.inPoint || 0, mt - 1 / 30); // o quadro que termina em mt
           drive(el, clip, active, frame(MCTime.at(clip, local)), false, frame(MCTime.outPoint(clip)));
-        } else if (rev) drive(el, clip, active, elTime(rev, MCTime.at(clip, local)), playing, elTime(rev, MCTime.outPoint(clip)));
-        else drive(el, clip, active, src, playing);
+        } else drive(el, clip, active, src, playing);
       } else {
         const el = els.get(clip.id); if (el && !el.paused) el.pause();
       }
@@ -763,11 +843,12 @@
       const clip = MC.clipsOn(track.id).find((c) => c.type === 'video' && t >= c.start && t < c.start + c.length);
       const el = clip && els.get(clip.id);
       const back = clip && MCTime.reversed(clip);
-      const rev = back && reversals.find((e) => e.state === 'ready' && e.file === el?.dataset.src);
-      if (back && !rev) break; // quadros aos saltos: o cursor já está no lugar certo
+      const p = clip && el && preparedFor(clip, MC.mediaById(clip.mediaId));
+      const copy = p && p.file === el.dataset.src ? p : null;
+      if (back && !copy) break; // quadros aos saltos: o cursor já está no lugar certo
       if (el && el.readyState >= 2 && !el.seeking) {
-        const from = rev ? elTime(rev, MCTime.outPoint(clip)) : clip.inPoint || 0;
-        const real = clip.start + (el.currentTime - from) / (clip.speed || 1);
+        const from = copy ? copy.time(MCTime.at(clip, 0)) : clip.inPoint || 0;
+        const real = clip.start + (el.currentTime - from) / (copy ? copy.rate : clip.speed || 1);
         if (Math.abs(real - t) < 0.5) { MC.state.time = MC.clamp(real, clip.start, clip.start + clip.length - 0.001); MC.emit('time'); }
         break;
       }

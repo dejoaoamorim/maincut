@@ -70,6 +70,7 @@ async function probe(file) {
     hasAudio: !!a,
     codec: v ? v.codec_name || '' : '',
     bitDepth,
+    color: v ? { space: v.color_space, primaries: v.color_primaries, transfer: v.color_transfer } : null,
     bitRate: Number(v && v.bit_rate) || Number(info.format && info.format.bit_rate) || 0,
   };
 }

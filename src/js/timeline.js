@@ -117,6 +117,7 @@
     const badges = [];
     if ((clip.speed || 1) !== 1) badges.push(`${clip.speed}x`);
     if (MCTime.reversed(clip)) badges.push('reverso');
+    if (MCTime.smoothing(clip)) badges.push(clip.smooth === 'flow' ? 'fluxo óptico' : 'mesclagem');
     const nl = clip.audio && MCEngine.noiseLevel(clip.audio);
     if (nl && media && media.hasAudio && !clip.audio.muted) badges.push('ruído ' + nl);
     if (clip.audio && clip.audio.voice && media && media.hasAudio && !clip.audio.muted) badges.push(clip.audio.voice === 'remove' ? 'sem voz' : 'só voz');

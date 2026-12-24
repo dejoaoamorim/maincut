@@ -250,7 +250,17 @@ ipcMain.handle('media:reverse', async (_e, { id, ...job }, project) => {
   }
 });
 ipcMain.handle('media:reverse-cancel', () => reverse.cancelAll());
-app.on('will-quit', () => { proxy.cancel(); reverse.cancelAll(); });
+// ---------- movimento suave (mesclagem de quadros e fluxo óptico): cópia do trecho para a prévia ----------
+const smooth = require('./engine/smooth');
+ipcMain.handle('media:smooth', async (_e, job, project) => {
+  try {
+    return await smooth.request(job, proxyFolders().dirs(project), (p) => { if (win) win.webContents.send('smooth:progress', { id: job.id, p }); });
+  } catch (err) {
+    return { error: err.message, cancelled: !!err.cancelled };
+  }
+});
+ipcMain.handle('media:smooth-cancel', (_e, id) => smooth.cancel(id));
+app.on('will-quit', () => { proxy.cancel(); reverse.cancelAll(); smooth.cancel(); });
 
 ipcMain.handle('project:save', async (_e, json, filePath, saveAs) => {
   let target = filePath;
@@ -372,11 +382,13 @@ ipcMain.handle('export:run', async (_e, payload) => {
       if (!fs.existsSync(lutFiles[k])) lutFiles[k] = null;
     } catch (_) { lutFiles[k] = null; } // LUT sumiu ou está com defeito: exporta sem ela
   }
-  // vídeos em reverso: grava antes o trecho invertido (cancelar também vale aqui)
-  let reversed;
+  // vídeos em reverso ou com movimento suave: grava antes o trecho pronto (cancelar também vale aqui)
+  let reversed, smoothed;
   try {
     currentExport = reverse.forExport(project, opts, jobDir, (name, p) => { if (win) win.webContents.send('export:stage', { label: `Invertendo ${name}…`, p }); });
     reversed = await currentExport.done;
+    currentExport = smooth.forExport(project, opts, reversed, jobDir, (name, p) => { if (win) win.webContents.send('export:stage', { label: `Suavizando o movimento de ${name}…`, p }); });
+    smoothed = await currentExport.done;
   } catch (err) {
     fs.rm(jobDir, { recursive: true, force: true }, () => {});
     return { error: err.message, details: err.details || '', cancelled: !!err.cancelled };
@@ -384,7 +396,7 @@ ipcMain.handle('export:run', async (_e, payload) => {
     currentExport = null;
   }
   const filterFile = path.join(jobDir, 'filter.txt');
-  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles, reversed });
+  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles, reversed, smoothed });
   fs.writeFileSync(filterFile, built.filter, 'utf8');
   const started = Date.now();
   currentExport = ff.runWithProgress(built.args, built.total, (p) => {

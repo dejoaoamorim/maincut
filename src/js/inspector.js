@@ -302,8 +302,41 @@
     return `<div class="section"><h4>Velocidade</h4><div class="row"><div class="btn-group">
       ${speeds.map((s) => `<button data-act="speed:${s}" class="${Math.abs((c.speed || 1) - s) < 1e-6 ? 'active' : ''}">${String(s).replace('.', ',')}x</button>`).join('')}
       </div></div>
-      <p class="hint">Duração na timeline: <b>${MC.fmtTime(c.length)}</b>. A velocidade muda a duração do clipe; o som acompanha sem ficar fino ou grosso.</p></div>${reverseSection(c)}`;
+      <p class="hint">Duração na timeline: <b>${MC.fmtTime(c.length)}</b>. A velocidade muda a duração do clipe; o som acompanha sem ficar fino ou grosso.</p></div>${smoothSection(c)}${reverseSection(c)}`;
   }
+
+  /** Movimento suave com a velocidade mudada: '' (desligado), 'blend' ou 'flow'. */
+  MC.setSmooth = (c, mode) => {
+    if (mode) c.smooth = mode; else delete c.smooth;
+    MC.retrySmooth();
+  };
+  const SMOOTH = [['', 'Desligado'], ['blend', 'Mesclagem de quadros'], ['flow', 'Fluxo óptico']];
+  function smoothSection(c) {
+    if (c.type !== 'video') return '';
+    const mode = c.smooth || '';
+    const slow = (c.speed || 1) < 1;
+    const hint = mode === 'blend' ? 'Mistura os quadros vizinhos. É rápida e nunca deforma a imagem, mas deixa um leve rastro no que se mexe.'
+      : mode === 'flow' ? `Calcula para onde cada parte da imagem anda e ${slow ? 'desenha os quadros que faltam' : 'dá ao movimento o rastro de uma câmera'}. É o mais suave e o mais demorado; movimento muito rápido pode deformar um pouco.`
+        : 'Deixa a câmera lenta e a aceleração mais fluidas, sem o movimento aos trancos.';
+    return `<div class="section"><h4>Suavizar movimento</h4><div class="row"><div class="btn-group">
+      ${SMOOTH.map(([k, l]) => `<button data-act="smooth:${k}" class="${mode === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
+      <div id="smoothStatus">${smoothStatus(c)}</div>
+      <p class="hint">${hint}</p></div>`;
+  }
+  function smoothStatus(c) {
+    if (c.type !== 'video' || !c.smooth) return '';
+    if (!MCTime.smoothing(c)) return '<p class="hint" style="margin:0 0 6px">Só faz efeito com a velocidade diferente de 1x.</p>';
+    const e = MC.smoothState(c);
+    if (e.state === 'ready') return '<p class="hint" style="margin:0 0 6px"><span style="color:var(--ok)">●</span> Prévia suave pronta.</p>';
+    if (e.state === 'error') return '<p class="hint" style="margin:0 0 6px">Não foi possível preparar a prévia suave: ela mostra o clipe sem suavizar.</p>';
+    return `<p class="hint" style="margin:0 0 6px"><span style="color:#ffd33d">●</span> Preparando a prévia… ${Math.floor(e.p * 100)}%. Enquanto isso, ela mostra o clipe sem suavizar.</p>`;
+  }
+  function showSmoothStatus() {
+    const el = document.getElementById('smoothStatus'), c = MC.selectedClips()[0];
+    if (el && c) el.innerHTML = smoothStatus(c);
+  }
+  MC.on('smooth', showSmoothStatus);
+  MC.on('reverse', showSmoothStatus); // no reverso, a cópia suave é feita depois da invertida
 
   /** Reverso do vídeo e do som do clipe (o som pode ser mudado depois, na aba Áudio). */
   MC.setReverse = (c, on) => {
@@ -822,6 +855,7 @@
         break;
       }
       case 'speed': setSpeed(c, Number(arg)); break;
+      case 'smooth': MC.edit(() => MC.setSmooth(c, arg)); break;
       case 'noise': MC.edit(() => { c.audio.noise = arg || ''; delete c.audio.denoise; }); break;
       case 'voice': MC.edit(() => { c.audio.voice = arg || ''; }); break;
       case 'bold': MC.edit(() => { c.text.bold = !c.text.bold; }); break;

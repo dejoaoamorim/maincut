@@ -8,6 +8,7 @@
  *  - clip.start / clip.length em segundos na timeline
  *  - clip.inPoint em segundos no arquivo de origem; trecho usado = length * speed
  *  - clip.reverse: o vídeo vai do fim ao começo do trecho (cópia invertida em opts.reversed, ver reverse.js)
+ *  - clip.smooth: com a velocidade mudada, o vídeo vem de uma cópia já na velocidade certa (opts.smoothed, ver smooth.js)
  *  - transform.x / transform.y = centro do clipe, 0..1 do quadro
  *  - adjust.blur em px na referência de 1080 px de altura
  */
@@ -109,6 +110,7 @@ function projectDuration(project) {
  * @param {object} project
  * @param {object} opts { W, H, fps, format, encoder, output, textFiles: {clipId: pngPath},
  *   reversed: {clipId: {path, to}} (cópias invertidas dos vídeos em reverso),
+ *   smoothed: {clipId: {path}} (cópias com o movimento suavizado, já na velocidade do clipe),
  *   lead?, duration? } — trecho recortado por engine/range.js: descarta `lead` segundos e exporta `duration`
  * @returns {{ args: string[], filter: string, total: number }}
  */
@@ -148,6 +150,10 @@ function buildExport(project, opts) {
       if (m.type === 'image') {
         const e = tplan[clip.id] || {};
         inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length + (e.pre || 0) + (e.post || 0), 3), '-i', m.path]);
+      } else if (TIME().smoothing(clip)) {
+        const s = opts.smoothed && opts.smoothed[clip.id];
+        if (!s) throw new Error('A cópia com o movimento suavizado não foi gerada: ' + clip.id);
+        inputs.push([...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-i', s.path]);
       } else if (clip.type === 'video' && TIME().reversed(clip)) {
         const r = opts.reversed && opts.reversed[clip.id];
         if (!r) throw new Error('A cópia invertida do vídeo não foi gerada: ' + clip.id);
@@ -205,7 +211,7 @@ function buildExport(project, opts) {
         const crop = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
         const tr = clip.transform || {};
         const pre = [];
-        pre.push(m.type === 'image' ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 5)}`);
+        pre.push(m.type === 'image' ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(TIME().smoothing(clip) ? 1 : speed, 5)}`);
         pre.push(`fps=${fps}`);
         // transição: o clipe aparece um pouco antes / fica um pouco depois, com o quadro congelado
         if ((mo.pre || mo.post) && m.type !== 'image') {
@@ -336,7 +342,7 @@ function buildExport(project, opts) {
     // voz removida ou isolada: o som vem do áudio separado pela IA (mesma duração do original)
     const stem = (au.voice === 'remove' || au.voice === 'isolate') && opts.stems && opts.stems[clip.mediaId];
     let idx;
-    if (stem || (clip.type === 'video' && TIME().reversed(clip))) { // a cópia invertida não tem som
+    if (stem || TIME().smoothing(clip) || (clip.type === 'video' && TIME().reversed(clip))) { // as cópias preparadas não têm som
       idx = inputs.length;
       const srcLen = clip.length * (clip.speed || 1);
       inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', !stem ? m.path : au.voice === 'remove' ? stem.music : stem.voice]);

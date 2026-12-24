@@ -34,6 +34,7 @@
     const m = c.mediaId ? MC.mediaById(c.mediaId) : null;
     const o = { id: c.id, type: c.type, track_id: c.trackId, start: round(c.start), length: round(c.length), end: round(c.start + c.length) };
     if (m) Object.assign(o, { media_id: m.id, media: m.name, in_point: round(c.inPoint || 0), speed: c.speed || 1, reverse: MCTime.reversed(c) });
+    if (c.smooth) o.smooth = c.smooth;
     if (c.audio) Object.assign(o, { volume: c.audio.volume, muted: !!c.audio.muted, fade_in: c.audio.fadeIn || 0, fade_out: c.audio.fadeOut || 0 });
     if (c.type === 'text') o.text = c.text.content;
     if (c.subtitle) o.subtitle = true;
@@ -152,7 +153,8 @@
 
   tool('update_clip', 'Muda um clipe: tempo, trilha, velocidade, volume, fades, posição/tamanho, texto e efeitos de imagem. Só os campos informados mudam.', {
     clip_id: str('ID do clipe'), start: nr('Novo início na timeline'), length: nr('Nova duração'), in_point: nr('Começo dentro do arquivo'), track_id: str('Mover para esta trilha'),
-    speed: nr('Velocidade 0,25 a 4'), reverse: bool('Tocar de trás para frente, com o som junto (in_point continua sendo o menor tempo do trecho no arquivo)'), volume: nr('Volume 0 a 4 (1 = 100%, 4 = 400%)'), muted: bool('Silenciar'), fade_in: nr('Fade de entrada (s)'), fade_out: nr('Fade de saída (s)'),
+    speed: nr('Velocidade 0,25 a 4'), smooth: { type: 'string', enum: ['none', 'blend', 'flow'], description: 'Suavizar o movimento de vídeo com velocidade diferente de 1: blend = mesclagem de quadros, flow = fluxo óptico (mais suave e mais demorado), none = desligado' },
+    reverse: bool('Tocar de trás para frente, com o som junto (in_point continua sendo o menor tempo do trecho no arquivo)'), volume: nr('Volume 0 a 4 (1 = 100%, 4 = 400%)'), muted: bool('Silenciar'), fade_in: nr('Fade de entrada (s)'), fade_out: nr('Fade de saída (s)'),
     transform: obj('{ x, y (0..1), scale, rotation (graus), fit: "fit"|"fill" }'),
     text: obj('Para textos: { content, font, size, color, bold, italic, strokeWidth, stroke, bg, bgColor, boxW, boxH } (boxW/boxH: largura/altura da caixa em pixels de 1080p; com boxW o texto quebra linha)'),
     effects: obj('Efeitos de imagem: brightness, contrast, saturation, exposure, temperature, tint, sharpen, vignette, blur, grain (-100..100 ou 0..100), filter ("pb", "sepia", "quente", "frio", "vintage", "cinema" ou "")'),
@@ -165,6 +167,10 @@
         const out = MCTime.outPoint(c);
         c.speed = num(a.speed, 'speed', 0.25, 4);
         if (MCTime.reversed(c)) c.inPoint = Math.max(0, out - c.length * c.speed); // continua começando no mesmo quadro
+      }
+      if (a.smooth != null && c.type === 'video') {
+        need(['none', 'blend', 'flow'].includes(a.smooth), '"smooth" precisa ser none, blend ou flow');
+        MC.setSmooth(c, a.smooth === 'none' ? '' : a.smooth);
       }
       if (a.reverse != null && (c.type === 'video' || c.type === 'audio')) MC.setReverse(c, !!a.reverse);
       if (a.in_point != null && (c.type === 'video' || c.type === 'audio')) c.inPoint = num(a.in_point, 'in_point', 0);

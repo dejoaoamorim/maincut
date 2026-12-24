@@ -15,7 +15,7 @@ const VERSION = 'v1';
 const SHORT_SIDE = 720; // lado menor da cópia
 const MAX_FPS = 60;
 const PROXY_DIR = path.join(ff.WORK_DIR, 'proxies'); // pasta das versões até a 0.8.0; ainda vale quando ninguém informa outra
-const OWN_FILE = /^[0-9a-f]{16}\.(mp4|webm)(\.part\.\1(\.pedaco|\.h264)?)?$/; // nomes que o app cria (a pasta pode ter arquivos da pessoa)
+const OWN_FILE = /^[0-9a-f]{16}\.(mp4|webm)(\.part\.\1(\.pedaco\d*|\.h264)?)?$/; // nomes que o app cria (a pasta pode ter arquivos da pessoa)
 
 // codecs que o Chromium toca bem por software; o resto (HEVC, ProRes, DNxHD, MPEG-2...) ganha proxy
 const LIGHT_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);

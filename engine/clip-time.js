@@ -14,6 +14,15 @@ function reversed(clip) {
   return clip.type === 'audio' ? !!(clip.audio && clip.audio.reverse) : clip.type === 'video' && !!clip.reverse;
 }
 
+/**
+ * Suavização do movimento em uso no clipe: 'blend' (mesclagem de quadros), 'flow' (fluxo óptico) ou
+ * null. A escolha fica em clip.smooth e só tem efeito com a velocidade mudada (ver smooth.js).
+ */
+function smoothing(clip) {
+  const on = clip.type === 'video' && (clip.smooth === 'blend' || clip.smooth === 'flow');
+  return on && Math.abs(speedOf(clip) - 1) > 1e-6 ? clip.smooth : null;
+}
+
 /** Fim do trecho usado, em segundos do arquivo. */
 function outPoint(clip) {
   return (clip.inPoint || 0) + clip.length * speedOf(clip);
@@ -39,7 +48,7 @@ function room(clip, duration) {
   return reversed(clip) ? { head: after, tail: before } : { head: before, tail: after };
 }
 
-const api = { reversed, outPoint, at, trimmedIn, room };
+const api = { reversed, smoothing, outPoint, at, trimmedIn, room };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else window.MCTime = api;
 })();
