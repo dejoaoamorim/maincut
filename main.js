@@ -658,34 +658,26 @@ ipcMain.handle('lut:read', (_e, file) => { try { return fs.readFileSync(file, 'u
 
 // ---------- estabilizar vídeo (vid.stab do FFmpeg, em duas passadas) ----------
 // Gera uma cópia estabilizada só do trecho usado na timeline, salva em Vídeos\maincut.
-const STAB_LEVELS = {
-  leve: { shakiness: 4, smoothing: 10 },
-  media: { shakiness: 6, smoothing: 22 },
-  forte: { shakiness: 9, smoothing: 40 },
-};
+const stabilize = require('./engine/stabilize');
 let stabJob = null;
 ipcMain.handle('video:stabilize', async (_e, { file, from, dur, level }) => {
   if (stabJob) return { error: 'Já existe uma estabilização em andamento.' };
-  const L = STAB_LEVELS[level] || STAB_LEVELS.media;
   let outDir = path.join(app.getPath('videos'), 'maincut');
   try { fs.mkdirSync(outDir, { recursive: true }); } catch (_) { outDir = path.join(app.getPath('documents'), 'maincut'); fs.mkdirSync(outDir, { recursive: true }); }
   const base = path.basename(file, path.extname(file));
   let out = path.join(outDir, `${base} (estabilizado).mp4`);
   for (let i = 2; fs.existsSync(out); i++) out = path.join(outDir, `${base} (estabilizado ${i}).mp4`);
   const trf = path.join(ff.WORK_DIR, `stab-${Date.now()}.trf`);
-  const { filterPath } = require('./engine/lut');
-  const range = ['-ss', String(Math.max(0, from || 0)), '-t', String(Math.max(0.1, dur)), '-i', file];
+  const what = { file, from, dur, level };
   const send = (p) => { if (win) win.webContents.send('stab:progress', p); };
   stabJob = { cancel: () => {} };
   try {
     // 1) analisa o tremido
-    stabJob = ff.runWithProgress(['-hide_banner', '-y', '-nostdin', ...range, '-vf', `vidstabdetect=shakiness=${L.shakiness}:accuracy=15:result=${filterPath(trf)}`, '-an', '-f', 'null', '-progress', 'pipe:1', '-nostats', '-'], dur, (p) => send(p * 0.45));
+    stabJob = ff.runWithProgress(stabilize.detectArgs(what, trf), dur, (p) => send(p * 0.45));
     await stabJob.done;
     // 2) corrige (com um zoom mínimo automático para não aparecer borda preta)
     const tmp = out + '.part.mp4';
-    stabJob = ff.runWithProgress(['-hide_banner', '-y', '-nostdin', ...range,
-      '-vf', `vidstabtransform=input=${filterPath(trf)}:smoothing=${L.smoothing}:optzoom=1:zoomspeed=0.2:interpol=bicubic,unsharp=5:5:0.5:3:3:0.3,format=yuv420p`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4', '-progress', 'pipe:1', '-nostats', tmp], dur, (p) => send(0.45 + p * 0.55));
+    stabJob = ff.runWithProgress(stabilize.transformArgs(what, trf, tmp), dur, (p) => send(0.45 + p * 0.55));
     await stabJob.done;
     fs.renameSync(tmp, out);
     send(1);
