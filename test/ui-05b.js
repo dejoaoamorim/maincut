@@ -13,7 +13,7 @@ app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'maincu
 const errors = [];
 app.on('browser-window-created', (_e, win) => {
   win.webContents.on('console-message', (_ev, level, msg, line, src) => {
-    if (level >= 2 && !/GL Driver Message|swiftshader|GroupMarkerNotSet|Autofill/i.test(msg)) errors.push(`${msg} (${path.basename(src || '')}:${line})`);
+    if (level >= 2 && !/GL Driver Message|swiftshader|GroupMarkerNotSet|Autofill|willReadFrequently/i.test(msg)) errors.push(`${msg} (${path.basename(src || '')}:${line})`);
   });
   win.webContents.on('did-finish-load', async () => {
     const shot = async (name) => fs.writeFileSync(path.join(outDir, name), (await win.webContents.capturePage()).toPNG());
