@@ -1,5 +1,9 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.8.4**
+- Estabilizar vídeo: corrigidas as falhas de imagem (borrões em blocos) que apareciam em alguns vídeos, principalmente os de celular. O vídeo estabilizado também ficou mais leve para a prévia pular de um ponto a outro. **Importante:** nos clipes que já foram estabilizados com falha, o defeito ficou gravado no arquivo; estabilize de novo a partir do vídeo original
+- Suavizar movimento: na aba Velocidade do clipe, duas opções novas deixam a câmera lenta e a aceleração mais fluidas, na prévia e na exportação. "Mesclagem de quadros" mistura os quadros vizinhos e é a mais rápida; "Fluxo óptico" calcula o movimento da imagem, é a mais suave e a mais demorada, e pode deformar um pouco o que se mexe muito rápido. A prévia prepara uma cópia suave e, até ela ficar pronta, mostra o clipe sem suavizar
+
 **Novidades da 0.8.3**
 - Reverso: na aba Velocidade do clipe, a opção "Tocar de trás para frente" inverte o vídeo na prévia e na exportação. O som acompanha; para mantê-lo normal, desligue "Inverter áudio" na aba Áudio. A prévia prepara uma cópia leve e, até ela ficar pronta, mostra os quadros aos saltos
 - Mover do clipe em diante (ferramenta B): agora leva também o que já está tocando no ponto clicado, em todas as trilhas, como uma música ou um texto que começou antes do clipe. O que já terminou ali e as trilhas com cadeado ficam parados
