@@ -45,7 +45,8 @@ Todos podem ser trocados no menu **Atalhos**. Os padrões:
 | `Espaço` | Reproduzir / pausar |
 | `C` | Dividir no cursor |
 | `I` / `O` | Marcar início / fim do trecho a exportar (`Ctrl+Shift+X` limpa a marcação) |
-| `B` | Liga e desliga a ferramenta de mover a timeline inteira (arraste nas trilhas) |
+| `V` | Setinha: selecionar e mover clipes |
+| `B` | Liga e desliga a ferramenta de mover do clipe em diante (o clipe clicado e tudo o que vem depois, em todas as trilhas) |
 | `Delete` | Excluir |
 | `Ctrl+C` / `Ctrl+V` | Copiar / colar clipes no cursor |
 | `Ctrl+D` | Duplicar |

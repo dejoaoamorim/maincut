@@ -26,6 +26,7 @@ window.MC_ICONS = {
   markOut: '<path d="M9 3c3 0 4 1 4 3v3c0 2 1 3 3 3-2 0-3 1-3 3v3c0 2-1 3-4 3"/>',
   markClear: '<path d="M7 4C5 4 4.5 5 4.5 7v2c0 2-.5 3-2.5 3 2 0 2.5 1 2.5 3v2c0 2 .5 3 2.5 3"/><path d="M17 4c2 0 2.5 1 2.5 3v2c0 2 .5 3 2.5 3-2 0-2.5 1-2.5 3v2c0 2-.5 3-2.5 3"/><path d="m9 9 6 6M15 9l-6 6"/>',
   moveAll: '<path d="M8 5v14M16 5v14"/><path d="M5 9l-3 3 3 3M19 9l3 3-3 3"/><path d="M2 12h4M18 12h4"/>',
+  pointer: '<path d="M5 3l14 8-6 1.8L9.8 19z"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',

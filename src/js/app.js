@@ -253,6 +253,7 @@
     markIn: MC.markIn,
     markOut: MC.markOut,
     clearMarks: MC.clearMarks,
+    pointer: () => MC.setMoveAll(false),
     moveAll: MC.toggleMoveAll,
     duplicate: MC.duplicateSelected,
     repeat: MC.repeatSelected,
@@ -308,7 +309,8 @@
     t('[data-action="markIn"]', 'Marcar início do trecho a exportar', 'markIn');
     t('[data-action="markOut"]', 'Marcar fim do trecho a exportar', 'markOut');
     t('[data-action="clearMarks"]', 'Limpar marcação do trecho', 'clearMarks');
-    t('[data-action="moveAll"]', 'Mover a timeline inteira: arraste para frente ou para trás', 'moveAll');
+    t('[data-action="pointer"]', 'Setinha: selecionar e mover clipes', 'pointer');
+    t('[data-action="moveAll"]', 'Mover do clipe em diante: arraste um clipe e tudo o que vem depois dele vai junto, em todas as trilhas', 'moveAll');
     t('[data-action="duplicate"]', 'Duplicar', 'duplicate');
     t('[data-action="delete"]', 'Excluir', 'delete');
     t('[data-action="play"]', 'Reproduzir / pausar', 'play');

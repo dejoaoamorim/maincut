@@ -433,35 +433,56 @@
     if (clip && clip.type === 'group') MC.emit('editGroup', clip.id);
   });
 
-  // ---------- mover a timeline inteira (B) ----------
+  // ---------- mover do clipe em diante (B) ----------
   let moveAllOn = false;
-  /** Liga ou desliga a ferramenta: com ela ligada, arrastar em qualquer ponto das trilhas move tudo junto. */
+  /** Troca a ferramenta do mouse: mover do clipe em diante (true) ou a setinha normal (false). */
   MC.setMoveAll = (on) => {
     moveAllOn = on;
     lanes.classList.toggle('move-all', on);
     document.querySelector('[data-action="moveAll"]').classList.toggle('on', on);
+    document.querySelector('[data-action="pointer"]').classList.toggle('on', !on);
   };
   MC.toggleMoveAll = () => MC.setMoveAll(!moveAllOn);
 
   /**
-   * Arrasta os clipes de todas as trilhas juntos, mantendo a distância entre eles. Trilhas bloqueadas
-   * ficam paradas; as marcas I/O acompanham os clipes, para o trecho a exportar continuar o mesmo.
+   * Seleciona e arrasta o clipe clicado e todos os que começam dali para frente, em todas as trilhas,
+   * mantendo a distância entre eles. Num ponto vazio, vale o instante clicado. Ficam parados os clipes que
+   * começam antes (mesmo que ainda estejam tocando ali) e as trilhas bloqueadas; para trás, o conjunto
+   * para ao encostar num clipe parado. As marcas I/O que estão dali para frente acompanham.
    */
   function startMoveAll(e) {
     MC.pause();
-    const moving = S.project.clips.filter((c) => !MC.clipLocked(c));
+    const grabbedEl = e.target.closest('.clip');
+    const hit = grabbedEl && MC.clipById(grabbedEl.dataset.id);
+    const grabbed = hit && !MC.clipLocked(hit) ? hit : null;
+    const from = grabbed ? grabbed.start : timeFromEvent(e);
+    // meio quadro de tolerância: o áudio separado do vídeo pode começar um fio antes dele
+    const eps = 0.5 / (S.project.canvas.fps || 30);
+    const moving = [], still = [];
+    for (const c of S.project.clips) (!MC.clipLocked(c) && c.start >= from - eps ? moving : still).push(c);
     const orig = moving.map((c) => ({ c, start: c.start }));
     const range = S.project.range && { ...S.project.range };
-    const first = Math.min(...moving.map((c) => c.start));
-    const last = Math.max(...moving.map((c) => c.start + c.length));
-    // ímã: as pontas do conjunto e as bordas do clipe agarrado, no cursor, no zero e nos clipes parados
-    const grabbedEl = e.target.closest('.clip');
-    const grabbed = grabbedEl && moving.find((c) => c.id === grabbedEl.dataset.id);
-    const edges = grabbed ? [grabbed.start, grabbed.start + grabbed.length, first, last] : [first, last];
+    const marksMove = { in: !!range && range.in >= from - eps, out: !!range && range.out > from + eps };
+    S.selection = new Set(moving.map((c) => c.id));
+    MC.emit('selection');
+
+    // até onde dá para voltar: em cada trilha, o primeiro clipe do conjunto encosta no último parado (ou no zero)
+    let room = Infinity, wall = 0;
+    const firstOn = new Map(), endOn = new Map();
+    for (const c of moving) firstOn.set(c.trackId, Math.min(c.start, firstOn.get(c.trackId) ?? Infinity));
+    for (const c of still) endOn.set(c.trackId, Math.max(c.start + c.length, endOn.get(c.trackId) || 0));
+    for (const [id, first] of firstOn) {
+      const end = endOn.get(id) || 0;
+      if (first - end < room) { room = Math.max(0, first - end); wall = end; }
+    }
+    // ímã: as pontas do conjunto e as bordas do clipe agarrado, no cursor, no zero, nos clipes e nas marcas parados
+    const edges = [Math.min(...moving.map((c) => c.start)), Math.max(...moving.map((c) => c.start + c.length))];
+    if (grabbed) edges.push(grabbed.start, grabbed.start + grabbed.length);
     const stops = [0, S.time];
-    for (const c of S.project.clips) if (MC.clipLocked(c)) stops.push(c.start, c.start + c.length);
+    for (const c of still) stops.push(c.start, c.start + c.length);
+    for (const side of ['in', 'out']) if (range && range[side] != null && !marksMove[side]) stops.push(range[side]);
     let started = false;
-    let atStart = false; // tentou ir além do início da timeline
+    let blocked = false; // tentou voltar sem ter espaço nenhum
     const move = (ev) => {
       if (!started && Math.abs(ev.clientX - e.clientX) < 3) return;
       if (!moving.length) return;
@@ -475,11 +496,11 @@
           if (off < best) { best = off; dt = s - edge; snapped = s; }
         }
       }
-      atStart = first < 1e-4 && want < 0;
-      if (first + dt < 0) { dt = -first; snapped = 0; }
+      blocked = room < 1e-4 && want < 0;
+      if (dt < -room) { dt = -room; snapped = wall; }
       showSnap(snapped);
       for (const o of orig) o.c.start = o.start + dt;
-      if (range) moveMarks(range, dt);
+      if (marksMove.in || marksMove.out) moveMarks(range, marksMove, dt);
       MC.emit('change', { live: true });
     };
     const up = (ev) => {
@@ -488,17 +509,18 @@
       showSnap(null);
       if (started) {
         MC.endEdit();
-        if (atStart) MC.toast('A timeline já começa no início. Arraste para a direita para abrir espaço.');
-      } else if (Math.abs(ev.clientX - e.clientX) < 3) MC.seek(timeFromEvent(ev)); // clique sem arrastar: só leva o cursor
-      else MC.toast(S.project.clips.length ? 'Todas as trilhas com clipes estão bloqueadas.' : 'A timeline está vazia.');
+        if (blocked) MC.toast(wall ? 'Não dá para voltar mais: já encosta no clipe de trás em uma das trilhas.' : 'A timeline já começa no início. Arraste para a direita para abrir espaço.');
+      } else if (Math.abs(ev.clientX - e.clientX) < 3) {
+        if (!grabbed) MC.seek(timeFromEvent(ev)); // clique num ponto vazio também leva o cursor
+      } else MC.toast(S.project.clips.length ? 'Não há clipes para mover dali para frente.' : 'A timeline está vazia.');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   }
-  /** Marcas I/O deslocadas em dt a partir de `range`; um trecho que sairia inteiro pela esquerda some. */
-  function moveMarks(range, dt) {
+  /** Desloca em dt, a partir de `range`, as marcas I/O escolhidas em `which`; um trecho que ficaria vazio some. */
+  function moveMarks(range, which, dt) {
     const r = {};
-    for (const side of ['in', 'out']) if (range[side] != null) r[side] = Math.max(0, range[side] + dt);
+    for (const side of ['in', 'out']) if (range[side] != null) r[side] = Math.max(0, range[side] + (which[side] ? dt : 0));
     if (r.out != null && r.out - (r.in || 0) < 0.01) delete S.project.range;
     else S.project.range = r;
   }
