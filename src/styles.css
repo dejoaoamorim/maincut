@@ -185,7 +185,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 #tlToolbar #zoom { width: 110px; }
 button.toggle { padding: 4px 10px; border-radius: 5px; color: var(--muted); font-size: 12px; border: 1px solid var(--line); }
 button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var(--brand-hi); }
-#timeline { flex: 1; display: grid; grid-template-columns: 192px minmax(0, 1fr) var(--meter-w, 84px); min-height: 0; }
+#timeline { flex: 1; display: grid; grid-template-columns: 216px minmax(0, 1fr) var(--meter-w, 84px); min-height: 0; }
 #tlHeaders { border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
 .ruler-corner { height: 26px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 #trackHeaders { overflow: hidden; }
@@ -194,6 +194,7 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
 .track-header button { width: 22px; height: 22px; flex-shrink: 0; border-radius: 4px; display: grid; place-items: center; color: var(--dim); }
 .track-header button:hover { background: var(--panel-3); color: var(--text); }
 .track-header button.off { color: var(--danger); }
+.track-header button.on { color: var(--brand-hi); }
 .track-header .kind { width: 6px; height: 20px; border-radius: 3px; }
 #tlScroll { overflow: auto; position: relative; }
 #tlContent { position: relative; min-height: 100%; }
@@ -234,6 +235,10 @@ button.toggle.on { color: #fff; background: var(--brand-soft); border-color: var
   background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 6px, rgba(0, 0, 0, 0.18) 6px 12px); }
 .track-header.locked { background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 0 6px, transparent 6px 12px); }
 .track-header.locked .name { opacity: 0.6; }
+/* trilha encolhida: só a tarja com o nome do clipe */
+.lane.compact-track .clip { top: 2px; bottom: 2px; border-radius: 4px; }
+.lane.compact-track .clip .label { top: 0; bottom: 0; padding: 0 3px; background: none; }
+.lane.compact-track .clip .kf-mark { bottom: 1px; width: 7px; height: 7px; margin-left: -3.5px; }
 #playhead { position: absolute; top: 0; bottom: 0; width: 0; z-index: 8; pointer-events: none; }
 #playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #ff4d5a; }
 #playhead .ph-head { position: absolute; top: 2px; left: -7px; width: 14px; height: 16px; background: #ff4d5a; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); pointer-events: auto; cursor: ew-resize; }

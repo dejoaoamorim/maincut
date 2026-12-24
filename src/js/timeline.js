@@ -2,6 +2,8 @@
 /* maincut — timeline com várias trilhas: arrastar, aparar, dividir, ímã, zoom */
 (function () {
   const TRACK_H = { video: 80, audio: 52, text: 40 };
+  const COMPACT_H = 26; // trilha encolhida: só a tarja com o nome, sem miniaturas nem onda
+  const trackH = (t) => (t.compact ? COMPACT_H : TRACK_H[t.kind]);
   const WAVE_H = 20; // faixa do áudio colada embaixo do vídeo
   const scroll = document.getElementById('tlScroll');
   const content = document.getElementById('tlContent');
@@ -71,7 +73,7 @@
    * HTML de um clipe, sem a posição e sem a seleção: as duas são aplicadas direto no elemento (syncClip),
    * para arrastar e selecionar não refazerem o clipe.
    */
-  function clipHTML(clip) {
+  function clipHTML(clip, compact) {
     const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
     const vis = media ? S.visuals[media.id] || {} : {};
     const muted = clip.audio && clip.audio.muted ? ' muted-audio' : '';
@@ -88,7 +90,9 @@
     const fi = Math.min(cw, px(au.fadeIn || 0)), fo = Math.min(cw, px(au.fadeOut || 0));
     const fadeMask = fi > 0.5 || fo > 0.5 ? `-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 ${fi.toFixed(1)}px,#000 ${(cw - fo).toFixed(1)}px,transparent ${cw}px);` : '';
     const waveBg = (url) => `background-image:url('${url}');background-size:${fullW}px ${(gain * 100).toFixed(1)}%;background-position:${offX}px center;${fadeMask}`;
-    if (clip.type === 'video' && vis.strip && vis.grid) {
+    if (compact) {
+      // trilha encolhida: nenhuma imagem nem onda para montar e desenhar
+    } else if (clip.type === 'video' && vis.strip && vis.grid) {
       // quadros no formato certo, repetidos ao longo do clipe (desenhados em paintVisuals)
       inner += `<div class="thumbs" style="--strip:url('${MC.fileUrl(vis.strip)}');bottom:${waveBelow ? WAVE_H : 0}px"></div>`;
     } else if (clip.type === 'video' && vis.strip) {
@@ -98,7 +102,9 @@
     }
     // barras do áudio (desenhadas em paintVisuals); sem os picos, usa a imagem da onda
     const waveInner = vis.peaks ? '<canvas class="bars"></canvas>' : vis.wave ? `<div class="wave-img" style="${waveBg(MC.fileUrl(vis.wave))}"></div>` : '';
-    if (waveBelow) {
+    if (compact) {
+      // sem onda
+    } else if (waveBelow) {
       // vídeo com som: a onda fica numa faixa própria, embaixo das miniaturas
       inner += `<div class="wave below" style="height:${WAVE_H}px">${waveInner}</div>`;
     } else if (clip.type === 'audio' && (vis.wave || vis.peaks) && media.hasAudio) {
@@ -133,9 +139,9 @@
     }
     if (MCKeys.has(clip)) badges.push('keyframes');
     // miniaturas ou onda ainda sendo geradas: o clipe já funciona, só falta o desenho
-    const visLoading = vis.loading && ((clip.type === 'video' && !vis.strip) || (clip.type === 'audio' && !vis.peaks && !vis.wave));
+    const visLoading = !compact && vis.loading && ((clip.type === 'video' && !vis.strip) || (clip.type === 'audio' && !vis.peaks && !vis.wave));
     if (visLoading) badges.push('carregando miniaturas…');
-    return `<div class="clip ${clip.type}${muted}${waveBelow ? ' has-wave' : ''}${visLoading ? ' loading-vis' : ''}" data-id="${clip.id}" style="${style}">${inner}
+    return `<div class="clip ${clip.type}${muted}${waveBelow && !compact ? ' has-wave' : ''}${visLoading ? ' loading-vis' : ''}" data-id="${clip.id}" style="${style}">${inner}
       <div class="label">${label}${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>
       <div class="handle l" data-edge="l"></div><div class="handle r" data-edge="r"></div></div>`;
   }
@@ -148,8 +154,8 @@
   let headersHTML = '';
 
   /** Cria ou atualiza o elemento de um clipe. */
-  function syncClip(clip) {
-    const html = clipHTML(clip);
+  function syncClip(clip, compact) {
+    const html = clipHTML(clip, compact);
     let n = nodes.get(clip.id);
     if (!n || n.html !== html) {
       maker.innerHTML = html;
@@ -177,15 +183,16 @@
     renderRuler();
     let hh = '';
     const byTrack = new Map(p.tracks.map((t) => [t.id, []]));
+    const compact = new Set(p.tracks.filter((t) => t.compact).map((t) => t.id));
     const ids = new Set();
     for (const c of p.clips) {
       ids.add(c.id);
-      if (byTrack.has(c.trackId)) byTrack.get(c.trackId).push(syncClip(c));
+      if (byTrack.has(c.trackId)) byTrack.get(c.trackId).push(syncClip(c, compact.has(c.trackId)));
     }
     for (const id of nodes.keys()) if (!ids.has(id)) nodes.delete(id);
     for (const id of laneEls.keys()) if (!byTrack.has(id)) laneEls.delete(id);
     for (const t of p.tracks) {
-      const h = TRACK_H[t.kind];
+      const h = trackH(t);
       const color = t.kind === 'video' ? 'var(--clip-video)' : t.kind === 'audio' ? 'var(--clip-audio)' : 'var(--clip-text)';
       const showHide = t.kind !== 'audio';
       const showMute = t.kind !== 'text';
@@ -195,6 +202,7 @@
         <button data-tact="lock" class="${t.locked ? 'off' : ''}" title="${t.locked ? 'Desbloquear trilha' : 'Bloquear trilha'}">${MC_icon(t.locked ? 'lock' : 'unlock', 14)}</button>
         ${showHide ? `<button data-tact="hide" class="${t.hidden ? 'off' : ''}" title="${t.hidden ? 'Mostrar trilha' : 'Ocultar trilha'}">${MC_icon(t.hidden ? 'eyeOff' : 'eye', 15)}</button>` : ''}
         ${showMute ? `<button data-tact="mute" class="${t.muted ? 'off' : ''}" title="${t.muted ? 'Ativar som' : 'Silenciar trilha'}">${MC_icon(t.muted ? 'volumeOff' : 'volume', 15)}</button>` : ''}
+        <button data-tact="compact" class="${t.compact ? 'on' : ''}" title="${t.compact ? 'Voltar à altura normal' : 'Encolher trilha (oculta miniaturas e ondas)'}">${MC_icon(t.compact ? 'expandV' : 'collapseV', 14)}</button>
         <button data-tact="remove" title="Remover trilha">${MC_icon('x', 14)}</button>
       </div>`;
       let lane = laneEls.get(t.id);
@@ -203,9 +211,10 @@
         lane.dataset.track = t.id;
         laneEls.set(t.id, lane);
       }
-      const cls = `lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}${t.locked ? ' locked-track' : ''}`;
+      const cls = `lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}${t.locked ? ' locked-track' : ''}${t.compact ? ' compact-track' : ''}`;
       if (lane.className !== cls) lane.className = cls;
-      if (lane.dataset.kind !== t.kind) { lane.dataset.kind = t.kind; lane.style.height = h + 'px'; }
+      if (lane.dataset.kind !== t.kind) lane.dataset.kind = t.kind;
+      if (lane.style.height !== h + 'px') lane.style.height = h + 'px';
       syncChildren(lane, byTrack.get(t.id));
     }
     if (hh !== headersHTML) { headersHTML = hh; headers.innerHTML = hh; }
@@ -332,7 +341,7 @@
 
   /** Trilhas no meio da altura da timeline (quando sobra espaço). */
   function centerTracks() {
-    const total = S.project.tracks.reduce((h, t) => h + TRACK_H[t.kind], 0);
+    const total = S.project.tracks.reduce((h, t) => h + trackH(t), 0);
     const free = scroll.clientHeight - ruler.offsetHeight - total - 36; // 36: faixa livre embaixo (#lanes)
     const pad = Math.max(0, Math.floor(free / 2)) + 'px';
     if (lanes.style.paddingTop !== pad) { lanes.style.paddingTop = pad; headers.style.paddingTop = pad; }
@@ -713,9 +722,22 @@
       dropUnused(need);
     };
     // conta pelo quanto o mouse andou na vertical (as trilhas mudam de lugar quando uma nova aparece)
-    const step = TRACK_H[kind] || 60;
+    // e escolhe a trilha cujo meio fica mais perto; as alturas variam, porque uma trilha pode estar encolhida
+    const heights = base.map((id) => trackH(MC.trackById(id)));
+    const from = base.indexOf(main.trackId);
+    const heightAt = (i) => heights[i] ?? TRACK_H[kind]; // além das que existem: trilha nova, altura normal
+    const stepsFor = (dy) => {
+      const dir = Math.sign(dy);
+      let n = 0, left = Math.abs(dy);
+      for (;;) {
+        const gap = (heightAt(from + n * dir) + heightAt(from + (n + 1) * dir)) / 2;
+        if (left < gap / 2) return n * dir;
+        left -= gap;
+        n++;
+      }
+    };
     return {
-      move(clientY) { apply(Math.round((clientY - startY) / step)); },
+      move(clientY) { apply(stepsFor(clientY - startY)); },
       dropUnused: () => dropUnused(0),
     };
   }
@@ -828,6 +850,7 @@
       const t = p.tracks.find((x) => x.id === id);
       if (act === 'hide') t.hidden = !t.hidden;
       if (act === 'mute') t.muted = !t.muted;
+      if (act === 'compact') t.compact = !t.compact;
       if (act === 'lock') {
         t.locked = !t.locked;
         // bloqueou: os clipes dela saem da seleção
