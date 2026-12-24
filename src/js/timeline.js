@@ -110,10 +110,11 @@
     else label = MC.escape(media ? media.name : '?');
     const badges = [];
     if ((clip.speed || 1) !== 1) badges.push(`${clip.speed}x`);
+    if (MCTime.reversed(clip)) badges.push('reverso');
     const nl = clip.audio && MCEngine.noiseLevel(clip.audio);
     if (nl && media && media.hasAudio && !clip.audio.muted) badges.push('ruído ' + nl);
     if (clip.audio && clip.audio.voice && media && media.hasAudio && !clip.audio.muted) badges.push(clip.audio.voice === 'remove' ? 'sem voz' : 'só voz');
-    if (clip.audio && (clip.audio.pitch || clip.audio.reverse || (clip.audio.eq && (clip.audio.eq.bass || clip.audio.eq.mid || clip.audio.eq.treble))) && media && media.hasAudio && !clip.audio.muted) badges.push('som');
+    if (clip.audio && (clip.audio.pitch || (clip.audio.reverse && !MCTime.reversed(clip)) || (clip.audio.eq && (clip.audio.eq.bass || clip.audio.eq.mid || clip.audio.eq.treble))) && media && media.hasAudio && !clip.audio.muted) badges.push('som');
     if (window.MCFX && MCFX.hasEffects(clip.adjust)) badges.push(clip.adjust.filter && MCEffects.FILTERS[clip.adjust.filter] ? MCEffects.FILTERS[clip.adjust.filter].name : 'efeitos');
     if (clip.areas && clip.areas.length) badges.push('áreas');
     if (clip.audio && clip.audio.muted && media && media.hasAudio) badges.push('sem som');
@@ -259,13 +260,13 @@
     }
     const tw = h * (g.fw / g.fh);
     const k0 = Math.max(0, Math.floor(x0 / tw)), k1 = Math.ceil(x1 / tw);
-    const key = `${k0}:${k1}:${S.zoom}:${h}:${clip.inPoint}:${clip.speed}:${media.duration}:${g.count}:${g.cols}:${g.fw}:${g.fh}`;
+    const key = `${k0}:${k1}:${S.zoom}:${h}:${clip.inPoint}:${clip.speed}:${clip.reverse ? clip.length : ''}:${media.duration}:${g.count}:${g.cols}:${g.fw}:${g.fh}`;
     if (n.thumbKey === key) return;
     n.thumbKey = key;
     let html = '';
     for (let k = k0; k < k1; k++) {
       // quadro mais perto do meio desta miniatura
-      const src = (clip.inPoint || 0) + tx((k + 0.5) * tw) * (clip.speed || 1);
+      const src = MCTime.at(clip, tx((k + 0.5) * tw));
       const i = MC.clamp(Math.round((src / media.duration) * g.count - 0.5), 0, g.count - 1);
       const col = i % g.cols, row = Math.floor(i / g.cols);
       html += `<i style="left:${(k * tw).toFixed(1)}px;width:${tw.toFixed(1)}px;background-size:${(g.cols * tw).toFixed(1)}px ${g.rows * h}px;background-position:${(-col * tw).toFixed(1)}px ${-row * h}px"></i>`;
@@ -282,7 +283,8 @@
     const out = new Float32Array(Math.max(0, j1 - j0));
     for (let j = j0; j < j1; j++) {
       const la = tx(j * BAR), lb = Math.min(clip.length, tx((j + 1) * BAR));
-      let a = Math.floor((inP + la * speed) * rate), b = Math.ceil((inP + lb * speed) * rate);
+      const [sa, sb] = au.reverse ? [clip.length - lb, clip.length - la] : [la, lb];
+      let a = Math.floor((inP + sa * speed) * rate), b = Math.ceil((inP + sb * speed) * rate);
       if (b <= a) b = a + 1;
       let m = 0;
       for (let i = Math.max(0, a); i < b && i < data.length; i++) if (data[i] > m) m = data[i];
@@ -304,7 +306,7 @@
     }
     const au = clip.audio || {};
     const dpr = window.devicePixelRatio || 1;
-    const key = `${j0}:${j1}:${S.zoom}:${h}:${dpr}:${clip.inPoint}:${clip.speed}:${clip.length}:${au.volume}:${au.fadeIn}:${au.fadeOut}`;
+    const key = `${j0}:${j1}:${S.zoom}:${h}:${dpr}:${!!au.reverse}:${clip.inPoint}:${clip.speed}:${clip.length}:${au.volume}:${au.fadeIn}:${au.fadeOut}`;
     if (cv.dataset.key === key && n.peaks === pk) return;
     cv.dataset.key = key;
     n.peaks = pk;
@@ -723,6 +725,8 @@
     const o = { start: clip.start, length: clip.length, inPoint: clip.inPoint || 0, kf: clip.keyframes ? MC.clone(clip.keyframes) : null };
     const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
     const hasLimit = media && media.type !== 'image' && media.duration;
+    const o0 = { ...clip }; // tempos do arquivo antes de aparar (no reverso as pontas se invertem)
+    const room = hasLimit ? MCTime.room(o0, media.duration) : null;
     const ignore = new Set([clip.id]);
     // limites dos vizinhos na mesma trilha
     const others = MC.clipsOn(clip.trackId).filter((c) => c.id !== clip.id);
@@ -731,25 +735,25 @@
     MC.beginEdit();
     const move = (ev) => {
       const dt = tx(ev.clientX - startX);
-      const sp = clip.speed || 1;
       if (edge === 'l') {
         let ns = snapTime(o.start + dt, ignore);
         ns = Math.max(ns, prevEnd);
-        if (hasLimit) ns = Math.max(ns, o.start - o.inPoint / sp);
+        if (hasLimit) ns = Math.max(ns, o.start - room.head);
         ns = Math.min(ns, o.start + o.length - 0.1);
         const d = ns - o.start;
         clip.start = ns;
         clip.length = o.length - d;
-        if (media && media.type !== 'image') clip.inPoint = Math.max(0, o.inPoint + d * sp);
+        if (media && media.type !== 'image') clip.inPoint = MCTime.trimmedIn(o0, d, 0);
         // os keyframes ficam no mesmo ponto da timeline (e do vídeo)
         if (o.kf) { clip.keyframes = MC.clone(o.kf); MCKeys.shift(clip, -d); }
         showSnap(ns);
       } else {
         let ne = snapTime(o.start + o.length + dt, ignore);
         ne = Math.min(ne, nextStart);
-        if (hasLimit) ne = Math.min(ne, o.start + (media.duration - o.inPoint) / sp);
+        if (hasLimit) ne = Math.min(ne, o.start + o.length + room.tail);
         ne = Math.max(ne, o.start + 0.1);
         clip.length = ne - o.start;
+        if (media && media.type !== 'image') clip.inPoint = MCTime.trimmedIn(o0, 0, o.length - clip.length);
         showSnap(ne);
       }
       if (clip.audio) {
@@ -867,7 +871,10 @@
         right.id = MC.uid();
         right.start = t;
         right.length = c.length - d;
-        if (c.type === 'video' || c.type === 'audio') right.inPoint = (c.inPoint || 0) + d * (c.speed || 1);
+        if (c.type === 'video' || c.type === 'audio') {
+          right.inPoint = MCTime.trimmedIn(c, d, 0);
+          c.inPoint = MCTime.trimmedIn(c, 0, c.length - d);
+        }
         c.length = d;
         delete right.transition; // a transição fica só no começo do clipe original
         MCKeys.split(c, right, d); // cada parte segue a mesma curva

@@ -76,7 +76,7 @@
       const m = MC.mediaById(c.mediaId);
       const tr = MC.trackById(c.trackId) || {};
       const au = c.audio || {};
-      if (!m || !m.hasAudio || S.missing.has(m.id) || tr.muted || au.muted || au.volume === 0 || au.voice === 'remove') continue;
+      if (!m || !m.hasAudio || S.missing.has(m.id) || tr.muted || au.muted || au.volume === 0 || au.voice === 'remove' || au.reverse) continue; // fala ao contrário não dá legenda
       out.push({ clip: c, seg: { file: m.path, from: c.inPoint || 0, dur: c.length * (c.speed || 1) } });
     }
     return out.sort((a, b) => a.clip.start - b.clip.start);

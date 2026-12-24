@@ -118,6 +118,7 @@
   };
   /** Para todas as cópias em andamento (ex.: ao abrir outro projeto). */
   MC.resetProxies = () => {
+    MC.resetReverse();
     window.mc.proxyCancel();
     for (const k of Object.keys(proxies)) if (proxies[k].state !== 'ready') delete proxies[k];
   };
@@ -144,12 +145,13 @@
   };
   /** Apaga as cópias guardadas. A prévia volta ao original antes, para nenhuma ficar em uso. */
   MC.clearProxies = async () => {
+    const resume = MC.dropReverse(); // as cópias do reverso ficam na mesma pasta
     window.mc.proxyCancel();
     for (const k of Object.keys(proxies)) delete proxies[k];
     MC.emit('proxy');
     if (current === 'media') renderPanel();
     await new Promise((r) => setTimeout(r, 300)); // tempo de a prévia soltar os arquivos
-    return window.mc.proxyClear(S.path);
+    return window.mc.proxyClear(S.path).finally(resume);
   };
   function proxyBadge(m) {
     if (m.type !== 'video') return '';

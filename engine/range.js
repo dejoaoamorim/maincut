@@ -19,7 +19,8 @@ function busyWindows(clip, plan) {
   if (GRAPHIC.has(clip.type)) return []; // desenhados quadro a quadro: podem começar em qualquer ponto
   const start = clip.start, end = clip.start + clip.length;
   const au = clip.audio || {};
-  if (au.reverse) return [[start, end]]; // o som ao contrário depende do clipe inteiro
+  // imagem num sentido e som no outro: cada um perderia uma ponta diferente do arquivo
+  if (!!au.reverse !== mod('./clip-time', 'MCTime').reversed(clip)) return [[start, end]];
   const out = [];
   if (au.fadeIn > 0) out.push([start, start + au.fadeIn]);
   if (au.fadeOut > 0) out.push([end - au.fadeOut, end]);
@@ -54,7 +55,7 @@ function cutHead(clip, d) {
     c.cut = { from: d, length: clip.length };
     return c;
   }
-  if (c.type === 'video' || c.type === 'audio') c.inPoint = (clip.inPoint || 0) + d * (clip.speed || 1);
+  if (c.type === 'video' || c.type === 'audio') c.inPoint = mod('./clip-time', 'MCTime').trimmedIn(clip, d, 0);
   delete c.transition;
   if (c.anim && c.anim.in) c.anim.in = { type: 'none' };
   if (c.audio) c.audio.fadeIn = 0;

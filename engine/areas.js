@@ -49,10 +49,12 @@ const n5 = (v) => Number(v.toFixed(5)).toString();
  * Expressão do FFmpeg (em t, o tempo do quadro na cadeia do clipe) para x (axis 1) ou y (axis 2).
  * t = (tempo do arquivo - inPoint) / velocidade + shift. Sem "if" aninhado: soma de trechos
  * lineares com clip(), que o FFmpeg lê sem limite de profundidade.
+ * No reverso (`outPoint` informado) o caminho é percorrido do fim para o começo.
  */
-function pathExpr(ar, axis, inPoint, speed, shift) {
-  const kf = ar.track.kf;
-  const T = (mt) => (mt - inPoint) / speed + shift;
+function pathExpr(ar, axis, inPoint, speed, shift, outPoint) {
+  const back = outPoint != null;
+  const kf = back ? ar.track.kf.slice().reverse() : ar.track.kf;
+  const T = (mt) => (back ? outPoint - mt : mt - inPoint) / speed + shift;
   let e = n5(kf[0][axis]);
   for (let i = 0; i < kf.length - 1; i++) {
     const t0 = T(kf[i][0]), t1 = T(kf[i + 1][0]);

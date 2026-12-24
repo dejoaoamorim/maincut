@@ -115,10 +115,51 @@
   /** Quantos elementos de mídia a prévia mantém abertos (usado nos testes). */
   MC.openMedia = () => els.size + cleanEls.size;
 
-  function elementFor(clip, media) {
+  // ---------- vídeo em reverso ----------
+  // O navegador não toca vídeo para trás: a prévia usa uma cópia leve já invertida (engine/reverse.js),
+  // feita com uma sobra de cada lado para aparar o clipe sem refazer. Até ela ficar pronta, os
+  // quadros são buscados um a um no arquivo.
+  const reversals = []; // { id, path, from, to, state: 'loading'|'ready'|'error', p, file }
+  const REV_MARGIN = 2;
+  let revSeq = 0, revHold = false, liveEdit = false;
+  MC.on('change', (d) => { liveEdit = !!(d && d.live); });
+  window.mc.on('reverse:progress', ({ id, p }) => {
+    const e = reversals.find((x) => x.id === id);
+    if (e) { e.p = p; MC.emit('reverse'); }
+  });
+  function reversalFor(clip, media) {
+    const from = clip.inPoint || 0, to = MCTime.outPoint(clip);
+    const fits = reversals.filter((e) => e.path === media.path && e.from <= from + 1e-3 && (e.to >= to - 1e-3 || e.to >= media.duration - 1e-3));
+    let e = fits.find((x) => x.state === 'ready') || fits[0];
+    if (e || revHold || liveEdit || MC.state.missing.has(media.id)) return e || null;
+    e = { id: ++revSeq, path: media.path, from: Math.max(0, Math.floor(from - REV_MARGIN)), to: Math.min(media.duration, Math.ceil(to + REV_MARGIN)), state: 'loading', p: 0 };
+    reversals.push(e);
+    window.mc.reverseCopy({ id: e.id, file: media.path, source: MC.previewPath(media), from: e.from, to: e.to, alpha: !!media.alpha }, MC.state.path).then((r) => {
+      if (!reversals.includes(e)) return;
+      if (r.error) e.state = 'error';
+      else Object.assign(e, { state: 'ready', p: 1, file: r.path, end: r.to });
+      needsDraw = true;
+      MC.emit('reverse');
+    });
+    return e;
+  }
+  /** Andamento da prévia de um clipe em reverso (pede a cópia, se ainda não foi pedida). */
+  MC.reverseState = (clip) => reversalFor(clip, MC.mediaById(clip.mediaId)) || { state: 'loading', p: 0 };
+  const forget = (keep) => { for (let i = reversals.length - 1; i >= 0; i--) if (!keep(reversals[i])) reversals.splice(i, 1); };
+  /** Tenta de novo as cópias que falharam. */
+  MC.retryReverse = () => forget((e) => e.state !== 'error');
+  /** Para as cópias em andamento (ex.: ao abrir outro projeto). */
+  MC.resetReverse = () => { window.mc.reverseCancel(); forget((e) => e.state === 'ready'); };
+  /** Solta todas as cópias, para poderem ser apagadas; devolve a função que volta a permitir pedidos. */
+  MC.dropReverse = () => { revHold = true; window.mc.reverseCancel(); forget(() => false); return () => { revHold = false; needsDraw = true; }; };
+
+  /** Tempo do elemento de vídeo que mostra o tempo `mt` do arquivo. */
+  const elTime = (rev, mt) => (rev ? Math.max(0, rev.end - mt) : mt);
+
+  function elementFor(clip, media, rev) {
     let el = els.get(clip.id);
     // vídeo pesado toca o proxy (cópia leve) quando ele fica pronto; a exportação usa o original
-    const file = media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
+    const file = rev ? rev.file : media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
     if (el && el.dataset.src !== file) { release(els, clip.id); el = null; }
     if (!el) {
       el = document.createElement(media.type === 'audio' ? 'audio' : 'video');
@@ -246,17 +287,22 @@
       if (!media || MC.state.missing.has(media.id)) continue;
       const track = MC.trackById(clip.trackId);
       const active = t >= clip.start && t < clip.start + clip.length;
+      const back = clip.type === 'video' && MCTime.reversed(clip);
+      // cópia invertida pronta (toca normalmente); sem ela, `back` busca os quadros no arquivo
+      const near = t >= clip.start - 1.5 && t < clip.start + clip.length + 1.5;
+      const e = back && near ? reversalFor(clip, media) : null;
+      const rev = e && e.state === 'ready' ? e : null;
       const post = (tplan[clip.id] && tplan[clip.id].post) || 0;
       if (post && t >= clip.start + clip.length && t < clip.start + clip.length + post) {
         // transição: o vídeo que sai fica parado no último quadro
-        const el = elementFor(clip, media);
+        const el = elementFor(clip, media, rev);
         el.muted = true;
-        const last = (clip.inPoint || 0) + clip.length * (clip.speed || 1) - 1 / 30;
+        const end = elTime(rev, MCTime.at(clip, clip.length));
+        const last = back && !rev ? end : end - 1 / 30;
         drive(el, clip, false, last, false, last);
         continue;
       }
-      const near = t >= clip.start - 1.5 && t < clip.start + clip.length;
-      if (!active && !near) {
+      if (!active && !(t >= clip.start - 1.5 && t < clip.start)) {
         const el = els.get(clip.id); if (el && !el.paused) el.pause();
         const ce = cleanEls.get(clip.id); if (ce && !ce.paused) ce.pause();
         continue;
@@ -265,15 +311,21 @@
       const src = (clip.inPoint || 0) + local * (clip.speed || 1);
       const silent = !media.hasAudio || (clip.audio && clip.audio.muted) || (track && track.muted);
       const fx = !silent && soundFx(clip);
-      const cleanFile = fx ? processedFileFor(media, fx) : null;
+      const fxFile = fx ? processedFileFor(media, fx) : null;
+      // no reverso a imagem vem de uma cópia sem som (ou aos saltos): o som toca à parte
+      const cleanFile = fxFile || (back && !silent ? media.path : null);
       const gain = fadeGain(clip, local);
 
       // vídeo (ou o áudio original enquanto o limpo não fica pronto)
       if (clip.type === 'video' || !cleanFile) {
-        const el = elementFor(clip, media);
+        const el = elementFor(clip, media, rev);
         el.muted = !!silent || !!cleanFile || !active;
         setGain(el, gain);
-        drive(el, clip, active, src, playing);
+        if (back && !rev) {
+          const frame = (mt) => Math.max(clip.inPoint || 0, mt - 1 / 30); // o quadro que termina em mt
+          drive(el, clip, active, frame(MCTime.at(clip, local)), false, frame(MCTime.outPoint(clip)));
+        } else if (rev) drive(el, clip, active, elTime(rev, MCTime.at(clip, local)), playing, elTime(rev, MCTime.outPoint(clip)));
+        else drive(el, clip, active, src, playing);
       } else {
         const el = els.get(clip.id); if (el && !el.paused) el.pause();
       }
@@ -282,7 +334,7 @@
         const a = cleanElementFor(clip, cleanFile);
         a.muted = !active;
         setGain(a, gain);
-        if (fx.reverse) {
+        if (fxFile && fx.reverse) {
           // o arquivo processado está invertido por inteiro: o trecho do clipe fica espelhado
           const span = clip.length * (clip.speed || 1);
           const rStart = Math.max(0, (media.duration || 0) - (clip.inPoint || 0) - span);
@@ -329,7 +381,7 @@
   /** Área na posição do instante atual (se ela segue o objeto, pelo caminho gravado). */
   function areaNow(clip, ar) {
     if (!ar.track || !ar.track.kf || !window.MCAreas) return ar;
-    const mt = (clip.inPoint || 0) + (MC.state.time - clip.start) * (clip.speed || 1);
+    const mt = MCTime.at(clip, MC.state.time - clip.start);
     const p = window.MCAreas.areaPos(ar, mt);
     return Object.assign({}, ar, { x: p.x, y: p.y });
   }
@@ -710,8 +762,12 @@
     for (const track of top) {
       const clip = MC.clipsOn(track.id).find((c) => c.type === 'video' && t >= c.start && t < c.start + c.length);
       const el = clip && els.get(clip.id);
+      const back = clip && MCTime.reversed(clip);
+      const rev = back && reversals.find((e) => e.state === 'ready' && e.file === el?.dataset.src);
+      if (back && !rev) break; // quadros aos saltos: o cursor já está no lugar certo
       if (el && el.readyState >= 2 && !el.seeking) {
-        const real = clip.start + (el.currentTime - (clip.inPoint || 0)) / (clip.speed || 1);
+        const from = rev ? elTime(rev, MCTime.outPoint(clip)) : clip.inPoint || 0;
+        const real = clip.start + (el.currentTime - from) / (clip.speed || 1);
         if (Math.abs(real - t) < 0.5) { MC.state.time = MC.clamp(real, clip.start, clip.start + clip.length - 0.001); MC.emit('time'); }
         break;
       }

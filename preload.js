@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('mc', {
   probe: (file) => invoke('media:probe', file),
   visuals: (file, type, duration, part) => invoke('media:visuals', file, type, duration, part),
   proxy: (file, opts) => invoke('media:proxy', file, opts),
+  reverseCopy: (job, project) => invoke('media:reverse', job, project),
+  reverseCancel: () => invoke('media:reverse-cancel'),
   proxyCancel: (file) => invoke('media:proxy-cancel', file),
   proxyClear: (project) => invoke('media:proxy-clear', project),
   proxyFolderStatus: (project) => invoke('proxy-folder:status', project),
@@ -82,7 +84,7 @@ contextBridge.exposeInMainWorld('mc', {
   subsSaveSrt: (text, name) => invoke('subs:save-srt', text, name),
   subsOpenSrt: () => invoke('subs:open-srt'),
   on: (channel, cb) => {
-    const allowed = ['export:progress', 'export:finalizing', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress', 'proxy:progress'];
+    const allowed = ['export:progress', 'export:finalizing', 'export:stage', 'separate:progress', 'app:before-close', 'project:open-path', 'subs:download', 'subs:progress', 'update:progress', 'stab:progress', 'area:progress', 'proxy:progress', 'reverse:progress'];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, ...a) => cb(...a);
     ipcRenderer.on(channel, h);

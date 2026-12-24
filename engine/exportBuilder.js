@@ -7,6 +7,7 @@
  * Convenções do projeto (iguais às da prévia em src/js/render.js):
  *  - clip.start / clip.length em segundos na timeline
  *  - clip.inPoint em segundos no arquivo de origem; trecho usado = length * speed
+ *  - clip.reverse: o vídeo vai do fim ao começo do trecho (cópia invertida em opts.reversed, ver reverse.js)
  *  - transform.x / transform.y = centro do clipe, 0..1 do quadro
  *  - adjust.blur em px na referência de 1080 px de altura
  */
@@ -17,6 +18,7 @@ const GRAPHIC = new Set(['text', 'shape', 'group']); // desenhados pela interfac
 const FX = () => (typeof module !== 'undefined' && module.exports ? require('./effects') : window.MCEffects);
 const TR = () => (typeof module !== 'undefined' && module.exports ? require('./transitions') : window.MCTrans);
 const AREAS = () => (typeof module !== 'undefined' && module.exports ? require('./areas') : window.MCAreas);
+const TIME = () => (typeof module !== 'undefined' && module.exports ? require('./clip-time') : window.MCTime);
 const KF = () => (typeof module !== 'undefined' && module.exports ? require('./keyframes') : window.MCKeys);
 const LUT = () => (typeof module !== 'undefined' && module.exports ? require('./lut') : window.MCLut);
 
@@ -106,6 +108,7 @@ function projectDuration(project) {
 /**
  * @param {object} project
  * @param {object} opts { W, H, fps, format, encoder, output, textFiles: {clipId: pngPath},
+ *   reversed: {clipId: {path, to}} (cópias invertidas dos vídeos em reverso),
  *   lead?, duration? } — trecho recortado por engine/range.js: descarta `lead` segundos e exporta `duration`
  * @returns {{ args: string[], filter: string, total: number }}
  */
@@ -145,6 +148,10 @@ function buildExport(project, opts) {
       if (m.type === 'image') {
         const e = tplan[clip.id] || {};
         inputs.push(['-loop', '1', '-framerate', String(fps), '-t', num(clip.length + (e.pre || 0) + (e.post || 0), 3), '-i', m.path]);
+      } else if (clip.type === 'video' && TIME().reversed(clip)) {
+        const r = opts.reversed && opts.reversed[clip.id];
+        if (!r) throw new Error('A cópia invertida do vídeo não foi gerada: ' + clip.id);
+        inputs.push([...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-ss', num(Math.max(0, r.to - TIME().outPoint(clip)), 3), '-i', r.path]);
       } else {
         const srcLen = clip.length * (clip.speed || 1);
         // GIF animado vira WebM com transparência: precisa do decodificador libvpx para manter o alfa
@@ -240,8 +247,9 @@ function buildExport(project, opts) {
             if (ar.track && ar.track.kf && ar.track.kf.length > 1 && m.type !== 'image') {
               // a área segue o objeto: posição em função do tempo do quadro (t), mesma conta da prévia
               const shift = (mo.pre || mo.post) ? (mo.pre || 0) : 0;
-              const ex = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 1, clip.inPoint || 0, speed, shift);
-              const ey = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 2, clip.inPoint || 0, speed, shift);
+              const out = TIME().reversed(clip) ? TIME().outPoint(clip) : null;
+              const ex = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 1, clip.inPoint || 0, speed, shift, out);
+              const ey = AREAS().pathExpr({ ...ar, w: aw, h: ah }, 2, clip.inPoint || 0, speed, shift, out);
               filters.push(`[${base}r]crop=w=iw*${num(aw)}:h=ih*${num(ah)}:x='iw*${ex}':y='ih*${ey}',gblur=sigma=${num(sigma, 2)}[${base}b]`);
               filters.push(`[${base}m][${base}b]overlay=x='main_w*${ex}':y='main_h*${ey}'[${base}a${ai}]`);
             } else {
@@ -328,10 +336,10 @@ function buildExport(project, opts) {
     // voz removida ou isolada: o som vem do áudio separado pela IA (mesma duração do original)
     const stem = (au.voice === 'remove' || au.voice === 'isolate') && opts.stems && opts.stems[clip.mediaId];
     let idx;
-    if (stem) {
+    if (stem || (clip.type === 'video' && TIME().reversed(clip))) { // a cópia invertida não tem som
       idx = inputs.length;
       const srcLen = clip.length * (clip.speed || 1);
-      inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', au.voice === 'remove' ? stem.music : stem.voice]);
+      inputs.push(['-ss', num(clip.inPoint || 0, 3), '-t', num(srcLen + 0.05, 3), '-i', !stem ? m.path : au.voice === 'remove' ? stem.music : stem.voice]);
     } else idx = addInput(clip);
     const chain = ['asetpts=PTS-STARTPTS', 'aformat=sample_rates=48000:channel_layouts=stereo'];
     // o trecho exato do arquivo, depois os efeitos que mudam o som (os mesmos do arquivo da prévia),

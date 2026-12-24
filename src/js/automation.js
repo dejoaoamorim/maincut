@@ -33,7 +33,7 @@
   function clipInfo(c) {
     const m = c.mediaId ? MC.mediaById(c.mediaId) : null;
     const o = { id: c.id, type: c.type, track_id: c.trackId, start: round(c.start), length: round(c.length), end: round(c.start + c.length) };
-    if (m) Object.assign(o, { media_id: m.id, media: m.name, in_point: round(c.inPoint || 0), speed: c.speed || 1 });
+    if (m) Object.assign(o, { media_id: m.id, media: m.name, in_point: round(c.inPoint || 0), speed: c.speed || 1, reverse: MCTime.reversed(c) });
     if (c.audio) Object.assign(o, { volume: c.audio.volume, muted: !!c.audio.muted, fade_in: c.audio.fadeIn || 0, fade_out: c.audio.fadeOut || 0 });
     if (c.type === 'text') o.text = c.text.content;
     if (c.subtitle) o.subtitle = true;
@@ -152,7 +152,7 @@
 
   tool('update_clip', 'Muda um clipe: tempo, trilha, velocidade, volume, fades, posição/tamanho, texto e efeitos de imagem. Só os campos informados mudam.', {
     clip_id: str('ID do clipe'), start: nr('Novo início na timeline'), length: nr('Nova duração'), in_point: nr('Começo dentro do arquivo'), track_id: str('Mover para esta trilha'),
-    speed: nr('Velocidade 0,25 a 4'), volume: nr('Volume 0 a 4 (1 = 100%, 4 = 400%)'), muted: bool('Silenciar'), fade_in: nr('Fade de entrada (s)'), fade_out: nr('Fade de saída (s)'),
+    speed: nr('Velocidade 0,25 a 4'), reverse: bool('Tocar de trás para frente, com o som junto (in_point continua sendo o menor tempo do trecho no arquivo)'), volume: nr('Volume 0 a 4 (1 = 100%, 4 = 400%)'), muted: bool('Silenciar'), fade_in: nr('Fade de entrada (s)'), fade_out: nr('Fade de saída (s)'),
     transform: obj('{ x, y (0..1), scale, rotation (graus), fit: "fit"|"fill" }'),
     text: obj('Para textos: { content, font, size, color, bold, italic, strokeWidth, stroke, bg, bgColor, boxW, boxH } (boxW/boxH: largura/altura da caixa em pixels de 1080p; com boxW o texto quebra linha)'),
     effects: obj('Efeitos de imagem: brightness, contrast, saturation, exposure, temperature, tint, sharpen, vignette, blur, grain (-100..100 ou 0..100), filter ("pb", "sepia", "quente", "frio", "vintage", "cinema" ou "")'),
@@ -161,10 +161,21 @@
     const c = clipOrFail(a.clip_id);
     tx(() => {
       if (a.track_id) { const t = trackOrFail(a.track_id); need(t.kind === MC.trackKindFor(c.type), 'Esta trilha não aceita este tipo de clipe'); c.trackId = t.id; }
-      if (a.speed != null && c.audio !== undefined) c.speed = num(a.speed, 'speed', 0.25, 4);
+      if (a.speed != null && c.audio !== undefined) {
+        const out = MCTime.outPoint(c);
+        c.speed = num(a.speed, 'speed', 0.25, 4);
+        if (MCTime.reversed(c)) c.inPoint = Math.max(0, out - c.length * c.speed); // continua começando no mesmo quadro
+      }
+      if (a.reverse != null && (c.type === 'video' || c.type === 'audio')) MC.setReverse(c, !!a.reverse);
       if (a.in_point != null && (c.type === 'video' || c.type === 'audio')) c.inPoint = num(a.in_point, 'in_point', 0);
       if (a.start != null) c.start = num(a.start, 'start', 0);
-      if (a.length != null) c.length = num(a.length, 'length', 0.05, MC.maxLength(c));
+      if (a.length != null) {
+        const m = c.mediaId && MC.mediaById(c.mediaId);
+        const fixedIn = a.in_point != null && m && m.duration; // o trecho começa no ponto pedido
+        const len = num(a.length, 'length', 0.05, fixedIn ? (m.duration - c.inPoint) / (c.speed || 1) : MC.maxLength(c));
+        if (!fixedIn && (c.type === 'video' || c.type === 'audio')) c.inPoint = MCTime.trimmedIn(c, 0, c.length - len);
+        c.length = len;
+      }
       if (c.audio) {
         if (a.volume != null) c.audio.volume = num(a.volume, 'volume', 0, 4);
         if (a.muted != null) c.audio.muted = !!a.muted;
@@ -247,14 +258,15 @@
             right.id = MC.uid();
             right.start = from;
             right.length = e - to;
-            if (media) right.inPoint = (c.inPoint || 0) + (to - c.start) * (c.speed || 1);
+            if (media) right.inPoint = MCTime.trimmedIn(c, to - c.start, 0);
             delete right.transition;
             out.push(right);
           }
+          if (media) left.inPoint = MCTime.trimmedIn(c, 0, e - from);
           left.length = from - c.start;
           out.push(left);
         } else if (e > to) {
-          if (media) c.inPoint = (c.inPoint || 0) + (to - c.start) * (c.speed || 1);
+          if (media) c.inPoint = MCTime.trimmedIn(c, to - c.start, 0);
           c.length = e - to;
           c.start = from;
           delete c.transition;
@@ -276,7 +288,11 @@
       if (!m || !m.hasAudio) continue;
       const sp = c.speed || 1;
       const list = await window.mc.silences(m.path, { from: c.inPoint || 0, dur: c.length * sp, thresholdDb: a.threshold_db != null ? num(a.threshold_db, 'threshold_db', -90, -5) : -35, minDuration: a.min_duration != null ? num(a.min_duration, 'min_duration', 0.1, 30) : 0.6 });
-      for (const r of list) out.push({ clip_id: c.id, start: round(c.start + r.start / sp), end: round(Math.min(c.start + c.length, c.start + r.end / sp)) });
+      for (const r of list) {
+        let s = r.start / sp, e = Math.min(c.length, r.end / sp);
+        if (c.audio && c.audio.reverse) [s, e] = [c.length - e, c.length - s];
+        out.push({ clip_id: c.id, start: round(c.start + s), end: round(c.start + e) });
+      }
     }
     out.sort((x, y) => x.start - y.start);
     return { silences: out, total_seconds: round(out.reduce((n, r) => n + r.end - r.start, 0)) };

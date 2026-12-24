@@ -274,7 +274,7 @@
     MC.pause();
     const sp = c.speed || 1;
     const from = c.inPoint || 0, to = from + c.length * sp;
-    const at = MC.clamp(from + (S.time - c.start) * sp, from, to - 0.05);
+    const at = MC.clamp(MCTime.at(c, S.time - c.start), from, to - 0.05);
     const now = MC.areaNow(c, ar);
     tracking = { areaId, p: 0 };
     render();
@@ -302,8 +302,34 @@
     return `<div class="section"><h4>Velocidade</h4><div class="row"><div class="btn-group">
       ${speeds.map((s) => `<button data-act="speed:${s}" class="${Math.abs((c.speed || 1) - s) < 1e-6 ? 'active' : ''}">${String(s).replace('.', ',')}x</button>`).join('')}
       </div></div>
-      <p class="hint">Duração na timeline: <b>${MC.fmtTime(c.length)}</b>. A velocidade muda a duração do clipe; o som acompanha sem ficar fino ou grosso.</p></div>`;
+      <p class="hint">Duração na timeline: <b>${MC.fmtTime(c.length)}</b>. A velocidade muda a duração do clipe; o som acompanha sem ficar fino ou grosso.</p></div>${reverseSection(c)}`;
   }
+
+  /** Reverso do vídeo e do som do clipe (o som pode ser mudado depois, na aba Áudio). */
+  MC.setReverse = (c, on) => {
+    if (c.type === 'video') { if (on) c.reverse = true; else delete c.reverse; }
+    if (c.audio) c.audio.reverse = on;
+    MC.retryReverse();
+  };
+  function reverseSection(c) {
+    const on = MCTime.reversed(c);
+    const media = MC.mediaById(c.mediaId);
+    const sound = c.type === 'video' && media && media.hasAudio;
+    return `<div class="section"><h4>Reverso</h4>${sw('clipReverse', 'Tocar de trás para frente', on)}
+      <div id="revStatus">${reverseStatus(c)}</div>
+      <p class="hint">${c.type === 'audio' ? 'O som do trecho toca do fim para o começo.' : `O trecho do clipe toca do fim para o começo, na prévia e na exportação.${sound ? ' O som acompanha; para mantê-lo normal, desligue <b>Inverter áudio</b> na aba Áudio.' : ''}`}</p></div>`;
+  }
+  function reverseStatus(c) {
+    if (c.type !== 'video' || !c.reverse) return '';
+    const e = MC.reverseState(c);
+    if (e.state === 'ready') return '<p class="hint" style="margin:0 0 6px"><span style="color:var(--ok)">●</span> Prévia do reverso pronta.</p>';
+    if (e.state === 'error') return '<p class="hint" style="margin:0 0 6px">Não foi possível preparar a prévia: ela mostra os quadros aos saltos. A exportação inverte o vídeo normalmente.</p>';
+    return `<p class="hint" style="margin:0 0 6px"><span style="color:#ffd33d">●</span> Preparando a prévia… ${Math.floor(e.p * 100)}%. Enquanto isso, ela mostra os quadros aos saltos.</p>`;
+  }
+  MC.on('reverse', () => {
+    const el = document.getElementById('revStatus'), c = MC.selectedClips()[0];
+    if (el && c) el.innerHTML = reverseStatus(c);
+  });
 
   const NOISE = [['', 'Desligado'], ['leve', 'Leve'], ['moderado', 'Moderado'], ['intenso', 'Intenso']];
   function noiseButtons(c) {
@@ -629,6 +655,7 @@
       MC.edit(() => {
         if (s === 'field') c.field = e.target.checked ? { name: c.type === 'text' ? 'Texto' : 'Imagem' } : null;
         else if (s === 'muted') c.audio.muted = e.target.checked;
+        else if (s === 'clipReverse') MC.setReverse(c, e.target.checked);
         else if (s === 'reverse') c.audio.reverse = e.target.checked;
         else if (s === 'chroma') c.adjust.chroma = e.target.checked ? { color: '#00ff00', similarity: 30, blend: 25 } : null;
         else c.text[s] = e.target.checked;
@@ -889,11 +916,14 @@
       MC.toast('O clipe foi encurtado para não passar por cima do próximo.');
     }
     const m = MC.mediaById(c.mediaId);
-    if (m && m.duration) len = Math.min(len, (m.duration - (c.inPoint || 0)) / speed);
+    // sempre começa no mesmo quadro: no reverso ele é o fim do trecho
+    const back = MCTime.reversed(c), out = MCTime.outPoint(c);
+    if (m && m.duration) len = Math.min(len, (back ? out : m.duration - (c.inPoint || 0)) / speed);
     MC.edit(() => {
       MCKeys.scaleTimes(c, old / speed); // os keyframes acompanham o mesmo trecho do vídeo
       c.speed = speed;
       c.length = Math.max(0.1, len);
+      if (back) c.inPoint = Math.max(0, out - c.length * speed);
       c.audio.fadeIn = Math.min(c.audio.fadeIn, c.length);
       c.audio.fadeOut = Math.min(c.audio.fadeOut, c.length);
     });

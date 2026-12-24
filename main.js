@@ -240,7 +240,17 @@ ipcMain.handle('proxy-folder:open', (_e, project) => {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { return 'Pasta indisponível.'; }
   return shell.openPath(dir);
 });
-app.on('will-quit', () => proxy.cancel());
+// ---------- reverso: cópia invertida do trecho para a prévia (fica junto dos proxies) ----------
+const reverse = require('./engine/reverse');
+ipcMain.handle('media:reverse', async (_e, { id, ...job }, project) => {
+  try {
+    return await reverse.request(job, proxyFolders().dirs(project), (p) => { if (win) win.webContents.send('reverse:progress', { id, p }); });
+  } catch (err) {
+    return { error: err.message, cancelled: !!err.cancelled };
+  }
+});
+ipcMain.handle('media:reverse-cancel', () => reverse.cancelAll());
+app.on('will-quit', () => { proxy.cancel(); reverse.cancelAll(); });
 
 ipcMain.handle('project:save', async (_e, json, filePath, saveAs) => {
   let target = filePath;
@@ -362,8 +372,19 @@ ipcMain.handle('export:run', async (_e, payload) => {
       if (!fs.existsSync(lutFiles[k])) lutFiles[k] = null;
     } catch (_) { lutFiles[k] = null; } // LUT sumiu ou está com defeito: exporta sem ela
   }
+  // vídeos em reverso: grava antes o trecho invertido (cancelar também vale aqui)
+  let reversed;
+  try {
+    currentExport = reverse.forExport(project, opts, jobDir, (name, p) => { if (win) win.webContents.send('export:stage', { label: `Invertendo ${name}…`, p }); });
+    reversed = await currentExport.done;
+  } catch (err) {
+    fs.rm(jobDir, { recursive: true, force: true }, () => {});
+    return { error: err.message, details: err.details || '', cancelled: !!err.cancelled };
+  } finally {
+    currentExport = null;
+  }
   const filterFile = path.join(jobDir, 'filter.txt');
-  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles });
+  const built = buildExport(project, { ...opts, textFiles, filterFile, stems, subtitleLists, lutFiles, reversed });
   fs.writeFileSync(filterFile, built.filter, 'utf8');
   const started = Date.now();
   currentExport = ff.runWithProgress(built.args, built.total, (p) => {

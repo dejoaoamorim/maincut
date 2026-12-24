@@ -135,11 +135,11 @@ MC.selectedClips = () => MC.state.project.clips.filter((c) => MC.state.selection
 MC.trackKindFor = (clipType) => (clipType === 'audio' ? 'audio' : clipType === 'text' || clipType === 'shape' || clipType === 'group' ? 'text' : 'video');
 MC.clipsOn = (trackId) => MC.state.project.clips.filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
 
-/** Duração máxima permitida para um clipe com mídia (pelo tamanho do arquivo). */
+/** Duração máxima de um clipe com mídia, sem mudar o quadro em que ele começa (pelo tamanho do arquivo). */
 MC.maxLength = (clip) => {
   const m = clip.mediaId && MC.mediaById(clip.mediaId);
   if (!m || m.type === 'image' || !m.duration) return Infinity;
-  return (m.duration - (clip.inPoint || 0)) / (clip.speed || 1);
+  return clip.length + MCTime.room(clip, m.duration).tail;
 };
 
 MC.overlaps = (trackId, start, end, ignoreIds) => MC.state.project.clips.some(
