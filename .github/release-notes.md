@@ -1,5 +1,12 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.8.2**
+- Timeline grande sem travar: arrastar e selecionar clipes ficou muito mais leve em projetos longos, e a prévia fecha os vídeos que estão longe do cursor, para não encher a memória
+- Mover do clipe em diante: com a ferramenta B, clique num clipe e arraste; ele e tudo o que começa dali para frente, em todas as trilhas, andam juntos. O que vem antes e as trilhas com cadeado ficam parados. O botão novo de setinha (tecla V) volta à seleção normal
+- Excluir e fechar espaço / Fechar espaço: a trilha clicada encosta e as outras recuam a mesma quantidade de quadros, para não perder o sincronismo. Trilhas com cadeado ficam paradas; se uma trilha não tiver espaço para recuar tudo, ela para ao encostar e um aviso diz qual foi
+- Janela Configurações, à esquerda de Sobre: liga ou desliga a placa de vídeo na exportação e escolhe onde ficam os proxies (pasta do maincut no disco C, ao lado do projeto ou outra pasta), com o espaço ocupado e um botão para apagá-los
+- Os proxies saíram da pasta temporária do Windows, que podia ser limpa sozinha
+
 **Novidades da 0.8.0**
 - Proteção contra exportação parada em 99%: quando a placa de vídeo não devolve os últimos quadros, o maincut percebe (30 segundos parado no fim), refaz sozinho pelo processador e deixa de usar aquela placa no Automático. A janela mostra "finalizando o arquivo…" no fim, e cancelar não deixa mais um arquivo pela metade
 - Exportar só um trecho: aperte I para marcar o início e O para marcar o fim (ou use os botões { } ao lado da tesoura). Com um trecho marcado, a exportação sai só com ele; sem marca, sai a timeline inteira como sempre. Ctrl+Shift+X limpa a marcação, e na janela Exportar dá para escolher entre o trecho e a timeline inteira
