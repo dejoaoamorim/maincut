@@ -1,5 +1,10 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.8.3**
+- Reverso: na aba Velocidade do clipe, a opção "Tocar de trás para frente" inverte o vídeo na prévia e na exportação. O som acompanha; para mantê-lo normal, desligue "Inverter áudio" na aba Áudio. A prévia prepara uma cópia leve e, até ela ficar pronta, mostra os quadros aos saltos
+- Mover do clipe em diante (ferramenta B): agora leva também o que já está tocando no ponto clicado, em todas as trilhas, como uma música ou um texto que começou antes do clipe. O que já terminou ali e as trilhas com cadeado ficam parados
+- Encolher trilha: botão novo ao lado do olho e do som, em todas as trilhas. A trilha fica baixinha, só com o nome dos clipes, sem miniaturas nem ondas, o que economiza espaço e deixa a timeline mais leve. A escolha fica salva no projeto
+
 **Novidades da 0.8.2**
 - Timeline grande sem travar: arrastar e selecionar clipes ficou muito mais leve em projetos longos, e a prévia fecha os vídeos que estão longe do cursor, para não encher a memória
 - Mover do clipe em diante: com a ferramenta B, clique num clipe e arraste; ele e tudo o que começa dali para frente, em todas as trilhas, andam juntos. O que vem antes e as trilhas com cadeado ficam parados. O botão novo de setinha (tecla V) volta à seleção normal
