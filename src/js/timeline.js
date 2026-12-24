@@ -16,19 +16,29 @@
   const tx = (p) => p / S.zoom;
 
   // ---------- desenho ----------
-  function renderRuler(width) {
+  let contentW = 0;
+  let rulerHTML = '';
+  function fitWidth() {
+    const width = Math.max(scroll.clientWidth, px(MC.duration() + 30));
+    if (width !== contentW) { contentW = width; content.style.width = width + 'px'; }
+  }
+  /** Régua: só os riscos perto da área visível (num projeto longo com zoom seriam dezenas de milhares). */
+  function renderRuler() {
     const z = S.zoom;
     const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
     const major = steps.find((s) => s * z >= 90) || 14400;
-    const minor = major / (major >= 1 && major % 5 === 0 ? 5 : 4);
-    const total = tx(width);
+    const parts = major >= 1 && major % 5 === 0 ? 5 : 4;
+    const minor = major / parts;
+    const i0 = Math.floor(tx(viewStart()) / minor), i1 = Math.floor(tx(Math.min(contentW, viewEnd())) / minor);
     let html = '';
-    for (let t = 0; t <= total; t += minor) {
-      const isMajor = Math.abs(t / major - Math.round(t / major)) < 1e-6;
+    for (let i = i0; i <= i1; i++) {
+      const isMajor = i % parts === 0;
+      const t = i * minor;
       html += `<div class="tick" style="left:${px(t)}px;height:${isMajor ? 10 : 5}px"></div>`;
       if (isMajor) html += `<div class="label" style="left:${px(t)}px">${MC.fmtTime(t, major < 1)}</div>`;
     }
-    ruler.innerHTML = html + rangeBand();
+    html += rangeBand();
+    if (html !== rulerHTML) { rulerHTML = html; ruler.innerHTML = html; }
   }
 
   // ---------- trecho a exportar (I / O) ----------
@@ -57,12 +67,15 @@
   MC.markOut = () => setMark('out');
   MC.clearMarks = () => { if (S.project.range) MC.edit((p) => { delete p.range; }); };
 
+  /**
+   * HTML de um clipe, sem a posição e sem a seleção: as duas são aplicadas direto no elemento (syncClip),
+   * para arrastar e selecionar não refazerem o clipe.
+   */
   function clipHTML(clip) {
     const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
     const vis = media ? S.visuals[media.id] || {} : {};
-    const sel = S.selection.has(clip.id) ? ' selected' : '';
     const muted = clip.audio && clip.audio.muted ? ' muted-audio' : '';
-    let style = `left:${px(clip.start)}px;width:${Math.max(4, px(clip.length))}px;`;
+    let style = `width:${Math.max(4, px(clip.length))}px;`;
     let inner = '';
     let label = '';
     const fullW = media && media.duration ? px(media.duration / (clip.speed || 1)) : 0;
@@ -115,25 +128,61 @@
     // keyframes: losangos no pé do clipe (clique leva o cursor até eles)
     for (const kt of MCKeys.times(clip)) {
       if (kt < -1e-4 || kt > clip.length + 1e-4) continue;
-      const here = Math.abs(S.time - clip.start - kt) < MCKeys.EPS;
-      inner += `<div class="kf-mark${here ? ' here' : ''}" data-kft="${kt}" style="left:${px(kt).toFixed(1)}px" title="Keyframe em ${MC.fmtTime(kt)} — clique para ir até ele"></div>`;
+      inner += `<div class="kf-mark" data-kft="${kt}" style="left:${px(kt).toFixed(1)}px" title="Keyframe em ${MC.fmtTime(kt)} — clique para ir até ele"></div>`;
     }
     if (MCKeys.has(clip)) badges.push('keyframes');
     // miniaturas ou onda ainda sendo geradas: o clipe já funciona, só falta o desenho
     const visLoading = vis.loading && ((clip.type === 'video' && !vis.strip) || (clip.type === 'audio' && !vis.peaks && !vis.wave));
     if (visLoading) badges.push('carregando miniaturas…');
-    return `<div class="clip ${clip.type}${sel}${muted}${waveBelow ? ' has-wave' : ''}${visLoading ? ' loading-vis' : ''}" data-id="${clip.id}" style="${style}">${inner}
+    return `<div class="clip ${clip.type}${muted}${waveBelow ? ' has-wave' : ''}${visLoading ? ' loading-vis' : ''}" data-id="${clip.id}" style="${style}">${inner}
       <div class="label">${label}${badges.map((b) => `<span class="badge">${b}</span>`).join('')}</div>
       <div class="handle l" data-edge="l"></div><div class="handle r" data-edge="r"></div></div>`;
   }
 
+  // Elementos já na tela. Num projeto grande, refazer todos a cada movimento do mouse trava a timeline:
+  // cada clipe só é refeito quando o HTML dele muda.
+  const nodes = new Map(); // clip.id -> { el, html, left, thumbs, bars }
+  const laneEls = new Map(); // track.id -> elemento da trilha
+  const maker = document.createElement('template');
+  let headersHTML = '';
+
+  /** Cria ou atualiza o elemento de um clipe. */
+  function syncClip(clip) {
+    const html = clipHTML(clip);
+    let n = nodes.get(clip.id);
+    if (!n || n.html !== html) {
+      maker.innerHTML = html;
+      const el = maker.content.firstElementChild;
+      if (n) n.el.replaceWith(el);
+      n = { el, html, left: null, thumbs: el.querySelector('.thumbs'), bars: el.querySelector('canvas.bars') };
+      nodes.set(clip.id, n);
+    }
+    const left = px(clip.start);
+    if (n.left !== left) { n.left = left; n.el.style.left = left + 'px'; }
+    n.el.classList.toggle('selected', S.selection.has(clip.id));
+    return n.el;
+  }
+
+  /** Deixa `parent` com exatamente estes filhos, nesta ordem, mexendo só no que mudou. */
+  function syncChildren(parent, els) {
+    const keep = new Set(els);
+    for (const el of [...parent.children]) if (!keep.has(el)) el.remove();
+    els.forEach((el, i) => { if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null); });
+  }
+
   function render() {
     const p = S.project;
-    const end = MC.duration();
-    const width = Math.max(scroll.clientWidth, px(end + 30));
-    content.style.width = width + 'px';
-    renderRuler(width);
-    let hh = '', lh = '';
+    fitWidth();
+    renderRuler();
+    let hh = '';
+    const byTrack = new Map(p.tracks.map((t) => [t.id, []]));
+    const ids = new Set();
+    for (const c of p.clips) {
+      ids.add(c.id);
+      if (byTrack.has(c.trackId)) byTrack.get(c.trackId).push(syncClip(c));
+    }
+    for (const id of nodes.keys()) if (!ids.has(id)) nodes.delete(id);
+    for (const id of laneEls.keys()) if (!byTrack.has(id)) laneEls.delete(id);
     for (const t of p.tracks) {
       const h = TRACK_H[t.kind];
       const color = t.kind === 'video' ? 'var(--clip-video)' : t.kind === 'audio' ? 'var(--clip-audio)' : 'var(--clip-text)';
@@ -147,11 +196,19 @@
         ${showMute ? `<button data-tact="mute" class="${t.muted ? 'off' : ''}" title="${t.muted ? 'Ativar som' : 'Silenciar trilha'}">${MC_icon(t.muted ? 'volumeOff' : 'volume', 15)}</button>` : ''}
         <button data-tact="remove" title="Remover trilha">${MC_icon('x', 14)}</button>
       </div>`;
-      const clips = p.clips.filter((c) => c.trackId === t.id).map(clipHTML).join('');
-      lh += `<div class="lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}${t.locked ? ' locked-track' : ''}" data-track="${t.id}" data-kind="${t.kind}" style="height:${h}px">${clips}</div>`;
+      let lane = laneEls.get(t.id);
+      if (!lane) {
+        lane = document.createElement('div');
+        lane.dataset.track = t.id;
+        laneEls.set(t.id, lane);
+      }
+      const cls = `lane ${t.kind}-lane${t.hidden ? ' hidden-track' : ''}${t.muted ? ' muted-track' : ''}${t.locked ? ' locked-track' : ''}`;
+      if (lane.className !== cls) lane.className = cls;
+      if (lane.dataset.kind !== t.kind) { lane.dataset.kind = t.kind; lane.style.height = h + 'px'; }
+      syncChildren(lane, byTrack.get(t.id));
     }
-    headers.innerHTML = hh;
-    lanes.innerHTML = lh;
+    if (hh !== headersHTML) { headersHTML = hh; headers.innerHTML = hh; }
+    syncChildren(lanes, p.tracks.map((t) => laneEls.get(t.id)));
     centerTracks();
     updatePlayhead();
     paintVisuals();
@@ -166,33 +223,45 @@
   const BAR_COLORS = { normal: '#8db3e8', hot: '#f2c14e', clip: '#ff4d4d' };
   MC.WAVE_LEVELS = { hot: LEVEL_HOT, clip: LEVEL_CLIP };
 
+  // as bordas da parte desenhada andam em degraus, para rolar e arrastar não redesenharem a cada pixel
+  const PAINT_STEP = 256;
+  const viewStart = () => Math.max(0, scroll.scrollLeft - PAINT_MARGIN);
+  const viewEnd = () => scroll.scrollLeft + scroll.clientWidth + PAINT_MARGIN;
+
   function paintVisuals() {
-    const viewL = scroll.scrollLeft - PAINT_MARGIN;
-    const viewR = scroll.scrollLeft + scroll.clientWidth + PAINT_MARGIN;
-    const byId = new Map(S.project.clips.map((c) => [c.id, c]));
-    for (const el of lanes.querySelectorAll('.clip[data-id]')) {
-      const clip = byId.get(el.dataset.id);
-      if (!clip) continue;
+    const viewL = viewStart(), viewR = viewEnd();
+    // primeiro só leituras de tamanho, depois só desenho: alternar as duas coisas obriga o
+    // navegador a recalcular a timeline inteira a cada clipe
+    const jobs = [];
+    for (const clip of S.project.clips) {
+      const n = nodes.get(clip.id);
+      if (!n || (!n.thumbs && !n.bars)) continue;
       const media = clip.mediaId ? MC.mediaById(clip.mediaId) : null;
       const vis = media ? S.visuals[media.id] : null;
       if (!vis) continue;
       const L = px(clip.start), W = Math.max(4, px(clip.length));
-      const x0 = Math.max(0, viewL - L), x1 = Math.min(W, viewR - L);
-      const thumbs = el.querySelector('.thumbs');
-      if (thumbs && vis.grid) paintThumbs(thumbs, clip, media, vis.grid, x0, x1);
-      const bars = el.querySelector('canvas.bars');
-      if (bars && vis.peaks) paintBars(bars, clip, vis.peaks, x0, x1);
+      const x0 = Math.max(0, Math.floor((viewL - L) / PAINT_STEP) * PAINT_STEP);
+      const x1 = Math.min(W, Math.ceil((viewR - L) / PAINT_STEP) * PAINT_STEP);
+      const on = x1 > x0;
+      jobs.push({ n, clip, media, vis, x0, x1: on ? x1 : x0, th: on && n.thumbs ? n.thumbs.clientHeight : 0, bh: on && n.bars ? n.bars.parentElement.clientHeight : 0 });
+    }
+    for (const j of jobs) {
+      if (j.n.thumbs && j.vis.grid) paintThumbs(j.n, j.clip, j.media, j.vis.grid, j.x0, j.x1, j.th);
+      if (j.n.bars && j.vis.peaks) paintBars(j.n, j.clip, j.vis.peaks, j.x0, j.x1, j.bh);
     }
   }
 
-  function paintThumbs(box, clip, media, g, x0, x1) {
-    const h = box.clientHeight;
-    if (!h || !media.duration) return;
+  function paintThumbs(n, clip, media, g, x0, x1, h) {
+    const box = n.thumbs;
+    if (!h || x1 <= x0 || !media.duration) {
+      if (n.thumbKey) { n.thumbKey = ''; box.innerHTML = ''; }
+      return;
+    }
     const tw = h * (g.fw / g.fh);
     const k0 = Math.max(0, Math.floor(x0 / tw)), k1 = Math.ceil(x1 / tw);
-    const key = `${k0}:${k1}:${S.zoom}:${h}`;
-    if (box.dataset.key === key) return;
-    box.dataset.key = key;
+    const key = `${k0}:${k1}:${S.zoom}:${h}:${clip.inPoint}:${clip.speed}:${media.duration}:${g.count}:${g.cols}:${g.fw}:${g.fh}`;
+    if (n.thumbKey === key) return;
+    n.thumbKey = key;
     let html = '';
     for (let k = k0; k < k1; k++) {
       // quadro mais perto do meio desta miniatura
@@ -226,16 +295,19 @@
     return out;
   }
 
-  function paintBars(cv, clip, pk, x0, x1) {
-    const box = cv.parentElement;
-    const h = box.clientHeight;
+  function paintBars(n, clip, pk, x0, x1, h) {
+    const cv = n.bars;
     const j0 = Math.max(0, Math.floor(x0 / BAR)), j1 = Math.ceil(x1 / BAR);
-    if (!h || j1 <= j0) { cv.width = 0; return; }
+    if (!h || x1 <= x0) {
+      if (cv.dataset.key !== '') { cv.dataset.key = ''; cv.width = 0; }
+      return;
+    }
     const au = clip.audio || {};
-    const key = `${j0}:${j1}:${S.zoom}:${h}:${au.volume}:${au.fadeIn}:${au.fadeOut}`;
-    if (cv.dataset.key === key) return;
-    cv.dataset.key = key;
     const dpr = window.devicePixelRatio || 1;
+    const key = `${j0}:${j1}:${S.zoom}:${h}:${dpr}:${clip.inPoint}:${clip.speed}:${clip.length}:${au.volume}:${au.fadeIn}:${au.fadeOut}`;
+    if (cv.dataset.key === key && n.peaks === pk) return;
+    cv.dataset.key = key;
+    n.peaks = pk;
     const w = (j1 - j0) * BAR;
     cv.style.left = j0 * BAR + 'px';
     cv.style.width = w + 'px';
@@ -301,8 +373,10 @@
     const anchorX = px(anchor) - scroll.scrollLeft;
     S.zoom = MC.clamp(z, zoomMin(), ZOOM_MAX);
     zoomInput.value = sliderFromZoom(S.zoom);
-    render();
+    // rola antes de desenhar, para desenhar uma vez só, já no lugar certo
+    fitWidth();
     scroll.scrollLeft = px(anchor) - anchorX;
+    render();
   }
   MC.zoomIn = () => setZoom(S.zoom * 1.25);
   MC.zoomOut = () => setZoom(S.zoom / 1.25);
@@ -327,7 +401,7 @@
   let paintQueued = false;
   scroll.addEventListener('scroll', () => {
     headers.style.transform = `translateY(${-scroll.scrollTop}px)`;
-    if (!paintQueued) { paintQueued = true; requestAnimationFrame(() => { paintQueued = false; paintVisuals(); }); }
+    if (!paintQueued) { paintQueued = true; requestAnimationFrame(() => { paintQueued = false; renderRuler(); paintVisuals(); }); }
   });
 
   snapBtn.classList.toggle('on', S.snap);

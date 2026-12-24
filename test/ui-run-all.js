@@ -74,6 +74,7 @@ function suite() {
     ['ui-10-ripple', []],
     ['ui-12-trecho', []],
     ['ui-13-mover-tudo', []],
+    ['ui-14-timeline-grande', [M('fala-30s.mp4')]],
     ['ui-13-exportacao-travada', [], process.platform === 'win32' ? 'usa um script sh no lugar do FFmpeg' : null],
     ['ui-14-configuracoes', [M('4k.mp4')], process.platform === 'win32' ? 'usa um script sh no lugar do FFmpeg' : null],
     ['ui-11-midia-faltando', [M('a.mp4'), M('b.mp4'), M('img.png'), M('music.mp3')]],

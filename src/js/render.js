@@ -44,9 +44,10 @@
       // cada elemento passa por um ganho próprio: o volume do <video>/<audio> para em 100%,
       // o ganho deixa a prévia ir até 400% como na exportação
       const g = actx.createGain();
-      actx.createMediaElementSource(el).connect(g);
+      const node = actx.createMediaElementSource(el);
+      node.connect(g);
       g.connect(master);
-      el._gain = g; el._routed = true;
+      el._gain = g; el._node = node; el._routed = true;
     } catch (_) { /* segue sem medidor */ }
   }
   /** Volume do elemento na prévia (0..4). Acima de 100% só com o ganho do áudio ligado. */
@@ -87,11 +88,38 @@
   };
 
   // ---------- elementos de mídia ----------
+  /** Fecha o arquivo de um elemento e solta a memória dele. */
+  function release(map, id) {
+    const el = map.get(id);
+    if (!el) return;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+    if (el._gain) { el._node.disconnect(); el._gain.disconnect(); }
+    map.delete(id);
+  }
+  const MAX_IDLE = 24; // elementos longe do cursor que ficam prontos
+  /**
+   * Cada clipe por onde o cursor passa abre o próprio <video>/<audio>. Num projeto com centenas de clipes
+   * isso enche a memória: os mais antigos longe do cursor são fechados (e reabertos se o cursor voltar).
+   */
+  function dropFar(map) {
+    if (map.size <= MAX_IDLE) return;
+    const t = MC.state.time;
+    const far = [...map.keys()].filter((id) => {
+      const c = MC.clipById(id);
+      return !c || t < c.start - 5 || t > c.start + c.length + 5;
+    });
+    for (const id of far.slice(0, Math.max(0, far.length - MAX_IDLE))) release(map, id);
+  }
+  /** Quantos elementos de mídia a prévia mantém abertos (usado nos testes). */
+  MC.openMedia = () => els.size + cleanEls.size;
+
   function elementFor(clip, media) {
     let el = els.get(clip.id);
     // vídeo pesado toca o proxy (cópia leve) quando ele fica pronto; a exportação usa o original
     const file = media.type === 'video' && MC.previewPath ? MC.previewPath(media) : media.path;
-    if (el && el.dataset.src !== file) { el.pause(); el.removeAttribute('src'); el.load(); els.delete(clip.id); el = null; }
+    if (el && el.dataset.src !== file) { release(els, clip.id); el = null; }
     if (!el) {
       el = document.createElement(media.type === 'audio' ? 'audio' : 'video');
       el.preload = 'auto';
@@ -101,6 +129,7 @@
       el.addEventListener('seeked', () => { needsDraw = true; });
       el.addEventListener('loadeddata', () => { needsDraw = true; });
       els.set(clip.id, el);
+      dropFar(els);
       route(el);
     }
     return el;
@@ -118,7 +147,7 @@
   function cleanup() {
     const ids = new Set(MC.state.project.clips.map((c) => c.id));
     for (const map of [els, cleanEls]) {
-      for (const [id, el] of map) if (!ids.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); map.delete(id); }
+      for (const id of [...map.keys()]) if (!ids.has(id)) release(map, id);
     }
   }
 
@@ -173,13 +202,14 @@
   }
   function cleanElementFor(clip, file) {
     let el = cleanEls.get(clip.id);
-    if (el && el.dataset.src !== file) { el.pause(); el.removeAttribute('src'); el.load(); cleanEls.delete(clip.id); el = null; }
+    if (el && el.dataset.src !== file) { release(cleanEls, clip.id); el = null; }
     if (!el) {
       el = document.createElement('audio');
       el.preload = 'auto';
       el.src = MC.fileUrl(file);
       el.dataset.src = file;
       cleanEls.set(clip.id, el);
+      dropFar(cleanEls);
       route(el);
     }
     return el;
