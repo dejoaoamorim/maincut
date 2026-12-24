@@ -889,24 +889,54 @@
   };
 
   /**
-   * Excluir e fechar o espaço (ripple delete): apaga os clipes selecionados e puxa para a esquerda
-   * os clipes seguintes da mesma trilha, sem deixar buraco.
+   * Recua d segundos tudo o que começa a partir de `from`, em todas as trilhas destravadas.
+   * Cada trilha recua no máximo até encostar no que ficou parado nela (nunca sobrepõe);
+   * devolve os nomes das trilhas que não tinham espaço para recuar tudo.
+   */
+  function rippleShift(p, from, d) {
+    const short = [];
+    for (const t of p.tracks) {
+      if (t.locked) continue;
+      const on = p.clips.filter((c) => c.trackId === t.id);
+      const moving = on.filter((c) => c.start >= from - 1e-4);
+      if (!moving.length) continue;
+      const still = on.filter((c) => c.start < from - 1e-4);
+      const firstStart = Math.min(...moving.map((c) => c.start));
+      const stillEnd = Math.max(0, ...still.map((c) => c.start + c.length));
+      const shift = Math.max(0, Math.min(d, firstStart - stillEnd));
+      if (shift < d - 1e-3) short.push(t.name);
+      if (shift > 0) for (const c of moving) c.start -= shift;
+    }
+    return short;
+  }
+  function warnShort(short) {
+    if (short.length) MC.toast(`${short.join(', ')}: sem espaço para recuar tudo, ${short.length > 1 ? 'recuaram' : 'recuou'} só até encostar.`, 4500);
+  }
+
+  /**
+   * Excluir e fechar o espaço (ripple delete): apaga os clipes selecionados; a trilha deles fecha
+   * o buraco e as outras trilhas recuam o mesmo tanto dali em diante.
    */
   MC.rippleDeleteSelected = () => {
     const sel = MC.selectedClips().filter((c) => !MC.clipLocked(c));
     if (!sel.length) { MC.toast('Selecione um clipe para excluir e fechar o espaço.'); return; }
+    // trechos apagados (juntando os que se encostam), do último para o primeiro
+    const spans = sel.map((c) => [c.start, c.start + c.length]).sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const sp of spans) {
+      const last = merged[merged.length - 1];
+      if (last && sp[0] <= last[1] + 1e-4) last[1] = Math.max(last[1], sp[1]);
+      else merged.push(sp.slice());
+    }
+    const short = new Set();
     MC.edit((p) => {
       const gone = new Set(sel.map((c) => c.id));
-      const rest = p.clips.filter((c) => !gone.has(c.id));
-      for (const c of rest) {
-        // anda o quanto foi apagado antes dele na mesma trilha
-        const shift = sel.filter((d) => d.trackId === c.trackId && d.start + d.length <= c.start + 1e-4).reduce((a, d) => a + d.length, 0);
-        if (shift > 0) c.start = Math.max(0, c.start - shift);
-      }
-      p.clips = rest;
+      p.clips = p.clips.filter((c) => !gone.has(c.id));
+      for (const [a, b] of merged.reverse()) for (const n of rippleShift(p, a, b - a)) short.add(n);
     });
     S.selection.clear();
     MC.emit('selection');
+    warnShort([...short]);
   };
 
   /** Espaço vazio da trilha no tempo t (entre dois clipes, ou do início até o primeiro), ou null. */
@@ -921,11 +951,12 @@
     return null; // depois do último clipe não há o que fechar
   };
 
-  /** Fecha um espaço vazio: os clipes depois dele, na mesma trilha, andam para a esquerda. */
+  /** Fecha um espaço vazio: a trilha dele encosta e as outras recuam o mesmo tanto dali em diante. */
   MC.closeGap = (gap) => {
     if (!gap) return;
-    const d = gap.end - gap.start;
-    MC.edit((p) => { for (const c of p.clips) if (c.trackId === gap.trackId && c.start >= gap.end - 1e-4) c.start -= d; });
+    let short = [];
+    MC.edit((p) => { short = rippleShift(p, gap.start, gap.end - gap.start); });
+    warnShort(short);
   };
 
   // ---------- botão direito na timeline ----------

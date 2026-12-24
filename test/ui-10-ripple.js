@@ -129,10 +129,13 @@ app.on('browser-window-created', (_e, win) => {
       await js(`MC.undo()`); await wait(100);
       ok('desfazer devolve o clipe', near(await startOf(A), 0) && near(await startOf(C), 2.5));
 
-      // trilha com vários clipes depois do buraco (e outra trilha por cima): todos os da trilha andam, os da outra ficam
+      // trilha com vários clipes depois do buraco: ela encosta e as outras trilhas recuam o mesmo tanto
       {
         const ids = await layout([0, 2.5, 5, 7.5, 10]);
-        const other = await js(`(() => { const m = MC.state.project.media.find(m => m.type === 'video'); let v2; MC.edit((p) => { v2 = MC.addTrack(p, 'video'); }); const c = MC.addMediaToTimeline(m, 6, v2.id); MC.edit(() => { c.length = 1.5; }); return c.id; })()`);
+        // Vídeo 2: um clipe que atravessa o corte (fica parado) e outro depois dele (recua)
+        const [cross, after] = await js(`(() => { const m = MC.state.project.media.find(m => m.type === 'video'); let v2; MC.edit((p) => { v2 = MC.addTrack(p, 'video'); });
+          const a = MC.addMediaToTimeline(m, 1, v2.id); const b = MC.addMediaToTimeline(m, 6, v2.id); MC.edit(() => { a.length = 2; b.length = 1.5; }); return [a.id, b.id]; })()`);
+        const audBefore = await startOf(aud);
         await wait(400);
         const lb = await laneBox('Vídeo 1');
         await rightClick(await xAt(2), lb.mid);
@@ -140,13 +143,27 @@ app.on('browser-window-created', (_e, win) => {
         const st = [];
         for (const id of ids) st.push(await startOf(id));
         ok('fechar espaço leva todos os clipes seguintes da trilha', near(st[0], 0) && near(st[1], 1.5) && near(st[2], 4) && near(st[3], 6.5) && near(st[4], 9), st.join(', '));
-        ok('a outra trilha fica parada', near(await startOf(other), 6), String(await startOf(other)));
+        ok('outra trilha: o clipe que atravessa o corte fica parado', near(await startOf(cross), 1), String(await startOf(cross)));
+        ok('outra trilha: o que vem depois recua o mesmo tanto', near(await startOf(after), 5), String(await startOf(after)));
+        ok('trilha de áudio recua o mesmo tanto', near(await startOf(aud), audBefore - 1), `${audBefore} -> ${await startOf(aud)}`);
         await shot('01b-varios-clipes.png');
-        // apagar o primeiro clipe com ripple: a trilha inteira anda
-        await js(`(() => { MC.state.selection = new Set([MC.state.project.clips.find(c => c.start === 0 && c.type === 'video').id]); MC.emit('selection'); MC.rippleDeleteSelected(); })()`);
+        await js(`MC.undo()`); await wait(150);
+        // sem espaço numa outra trilha: ela recua só até encostar, sem sobrepor
+        await js(`MC.edit(() => { MC.clipById(${J(after)}).start = 3.2; })`);
+        await wait(200);
+        await rightClick(await xAt(2), lb.mid);
+        await clickMenu('/Fechar espaço/');
+        const toast = await js(`(document.getElementById('toast') || {}).textContent || ''`);
+        ok('sem espaço: recua só até encostar', near(await startOf(after), 3) && near(await startOf(ids[1]), 1.5), `${await startOf(after)} | ${toast}`);
+        ok('aviso diz qual trilha não tinha espaço', /Vídeo 2/.test(toast), toast);
+        await js(`MC.undo()`); await wait(150);
+        // excluir e fechar espaço no primeiro clipe: a trilha inteira anda e as outras recuam 1,5 s
+        await js(`MC.edit(() => { MC.clipById(${J(after)}).start = 6; MC.clipById(${J(cross)}).start = 4; })`);
+        await js(`(() => { MC.state.selection = new Set([${J(ids[0])}]); MC.emit('selection'); MC.rippleDeleteSelected(); })()`);
         const st2 = [];
         for (const id of ids.slice(1)) st2.push(await startOf(id));
-        ok('excluir e fechar espaço leva a trilha inteira', near(st2[0], 0) && near(st2[1], 2.5) && near(st2[2], 5) && near(st2[3], 7.5), st2.join(', '));
+        ok('excluir e fechar espaço leva a trilha inteira', near(st2[0], 1) && near(st2[1], 3.5) && near(st2[2], 6) && near(st2[3], 8.5), st2.join(', '));
+        ok('e as outras trilhas recuam o mesmo tanto', near(await startOf(cross), 2.5) && near(await startOf(after), 4.5), `${await startOf(cross)}, ${await startOf(after)}`);
       }
 
       // ---------- vários clipes da mesma trilha sobem juntos (cria o Vídeo 2) ----------
