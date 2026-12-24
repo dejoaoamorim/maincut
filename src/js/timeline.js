@@ -519,10 +519,10 @@
   MC.toggleMoveAll = () => MC.setMoveAll(!moveAllOn);
 
   /**
-   * Seleciona e arrasta o clipe clicado e todos os que começam dali para frente, em todas as trilhas,
-   * mantendo a distância entre eles. Num ponto vazio, vale o instante clicado. Ficam parados os clipes que
-   * começam antes (mesmo que ainda estejam tocando ali) e as trilhas bloqueadas; para trás, o conjunto
-   * para ao encostar num clipe parado. As marcas I/O que estão dali para frente acompanham.
+   * Seleciona e arrasta o clipe clicado e tudo o que toca dali para frente, em todas as trilhas, mantendo a
+   * distância entre eles. Entram também os clipes que começaram antes e ainda estão tocando no início do
+   * clicado (uma música por baixo, por exemplo). Num ponto vazio, vale o instante clicado. Ficam parados os
+   * clipes que já acabaram ali e as trilhas bloqueadas; para trás, o conjunto para ao encostar num clipe parado. As marcas I/O que estão dali para frente acompanham.
    */
   function startMoveAll(e) {
     MC.pause();
@@ -530,10 +530,10 @@
     const hit = grabbedEl && MC.clipById(grabbedEl.dataset.id);
     const grabbed = hit && !MC.clipLocked(hit) ? hit : null;
     const from = grabbed ? grabbed.start : timeFromEvent(e);
-    // meio quadro de tolerância: o áudio separado do vídeo pode começar um fio antes dele
+    // meio quadro de tolerância: um clipe que acaba no corte pode passar um fio do início do clicado
     const eps = 0.5 / (S.project.canvas.fps || 30);
     const moving = [], still = [];
-    for (const c of S.project.clips) (!MC.clipLocked(c) && c.start >= from - eps ? moving : still).push(c);
+    for (const c of S.project.clips) (!MC.clipLocked(c) && (c === grabbed || c.start + c.length > from + eps) ? moving : still).push(c);
     const orig = moving.map((c) => ({ c, start: c.start }));
     const range = S.project.range && { ...S.project.range };
     const marksMove = { in: !!range && range.in >= from - eps, out: !!range && range.out > from + eps };
@@ -541,13 +541,13 @@
     MC.emit('selection');
 
     // até onde dá para voltar: em cada trilha, o primeiro clipe do conjunto encosta no último parado (ou no zero)
-    let room = Infinity, wall = 0;
+    let room = Infinity, wall = 0, wallTrack = null;
     const firstOn = new Map(), endOn = new Map();
     for (const c of moving) firstOn.set(c.trackId, Math.min(c.start, firstOn.get(c.trackId) ?? Infinity));
     for (const c of still) endOn.set(c.trackId, Math.max(c.start + c.length, endOn.get(c.trackId) || 0));
     for (const [id, first] of firstOn) {
       const end = endOn.get(id) || 0;
-      if (first - end < room) { room = Math.max(0, first - end); wall = end; }
+      if (first - end < room) { room = Math.max(0, first - end); wall = end; wallTrack = id; }
     }
     // ímã: as pontas do conjunto e as bordas do clipe agarrado, no cursor, no zero, nos clipes e nas marcas parados
     const edges = [Math.min(...moving.map((c) => c.start)), Math.max(...moving.map((c) => c.start + c.length))];
@@ -583,7 +583,7 @@
       showSnap(null);
       if (started) {
         MC.endEdit();
-        if (blocked) MC.toast(wall ? 'Não dá para voltar mais: já encosta no clipe de trás em uma das trilhas.' : 'A timeline já começa no início. Arraste para a direita para abrir espaço.');
+        if (blocked) MC.toast(wall ? `Não dá para voltar mais: a trilha ${MC.trackById(wallTrack).name} já encosta no clipe de trás. Para deixar essa trilha parada, feche o cadeado dela.` : 'A timeline já começa no início. Arraste para a direita para abrir espaço.');
       } else if (Math.abs(ev.clientX - e.clientX) < 3) {
         if (!grabbed) MC.seek(timeFromEvent(ev)); // clique num ponto vazio também leva o cursor
       } else MC.toast(S.project.clips.length ? 'Não há clipes para mover dali para frente.' : 'A timeline está vazia.');

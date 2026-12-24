@@ -50,7 +50,7 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1600, 950);
       win.focus();
       await wait(800);
-      // vídeo 2–6, 8–12 e 14–16; texto 9–11; áudio 4–10 (começa antes do v2) e 13–15
+      // vídeo 2–6, 8–12 e 14–16; texto 9–11; áudio 4–10 (começa antes do v2 e toca por baixo dele) e 13–15
       await js(`MC.edit((p) => {
         const id = (k) => p.tracks.find((t) => t.kind === k).id;
         const add = (cid, type, kind, start, length) => { const c = MC.makeClip(type, null, id(kind), start, { length }); c.id = cid; p.clips.push(c); };
@@ -58,7 +58,7 @@ app.on('browser-window-created', (_e, win) => {
         add('a1', 'audio', 'audio', 4, 6); add('a2', 'audio', 'audio', 13, 2);
       }); MC.state.zoom = 50; MC.state.snap = false; MC.emit('change'); MC.seek(0)`);
       const base = [9, 2, 8, 14, 4, 13]; // t v1 v2 v3 a1 a2
-      const fwd = (d) => [9 + d, 2, 8 + d, 14 + d, 4, 13 + d]; // do v2 em diante
+      const fwd = (d) => [9 + d, 2, 8 + d, 14 + d, 4 + d, 13 + d]; // do v2 em diante
       const selected = () => js(`[...MC.state.selection].sort().join()`);
       const toast = () => js(`document.getElementById('toast').textContent`);
 
@@ -83,7 +83,7 @@ app.on('browser-window-created', (_e, win) => {
       // 2) clicar no clipe do meio seleciona dele em diante, em todas as trilhas; arrastar leva o conjunto
       let p = await at('v2');
       await mouse('mouseDown', p.x, p.y); await mouse('mouseUp', p.x, p.y);
-      ok('clique seleciona dali para frente', (await selected()) === 'a2,t,v2,v3' && (await js('MC.state.time')) === 0, await selected());
+      ok('clique seleciona dali para frente', (await selected()) === 'a1,a2,t,v2,v3' && (await js('MC.state.time')) === 0, await selected());
       await drag(await at('v2'), 150, () => shot('01-movendo.png'));
       ok('para frente: do clipe em diante anda 3 s', same(await starts(), fwd(3)), show(await starts()));
       await drag(await at('v2'), -50);
@@ -99,6 +99,16 @@ app.on('browser-window-created', (_e, win) => {
       await drag(await at('v1'), 50);
       ok('pelo primeiro clipe: tudo anda', same(await starts(), base.map((v) => v + 1)), show(await starts()));
       await key('Z', ['control']);
+
+      await drag(await at('a1'), 50);
+      ok('pelo áudio que começa no meio do vídeo: leva o vídeo que está tocando', same(await starts(), base.map((v) => v + 1)), show(await starts()));
+      await key('Z', ['control']);
+      await js(`MC.edit((p) => { const c = MC.makeClip('audio', null, MC.clipById('a1').trackId, 1, { length: 3 }); c.id = 'a0'; p.clips.push(c); })`);
+      await drag(await at('v2'), -50);
+      ok('música encostada na anterior: não volta e diz qual trilha segura', same(await starts(), base) && /trilha Áudio 1 já encosta/.test(await toast()), await toast());
+      await drag(await at('v2'), 50);
+      ok('para frente leva a música e deixa a que já acabou', same(await starts(), fwd(1)) && (await js(`MC.clipById('a0').start`)) === 1, show(await starts()));
+      await key('Z', ['control']); await key('Z', ['control']);
 
       // 3) borda do clipe não apara; área vazia vale do instante clicado em diante
       const len = await js(`MC.clipById('v2').length`);
