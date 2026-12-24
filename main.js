@@ -207,15 +207,39 @@ ipcMain.handle('media:visuals', async (_e, file, type, duration, part) => {
 
 // ---------- proxies: cópia leve do vídeo para a prévia (a exportação usa o original) ----------
 const proxy = require('./engine/proxy');
+let folders = null;
+const proxyFolders = () => folders || (folders = require('./engine/proxy-folders').createProxyFolders({
+  // AppData\Local, e não a pasta temporária: o Windows limpa a temporária sozinho
+  defaultDir: process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'maincut', 'proxies') : path.join(app.getPath('userData'), 'proxies'),
+  legacyDirs: [proxy.PROXY_DIR],
+  configFile: path.join(app.getPath('userData'), 'proxies-pasta.json'),
+}));
+const proxyStatus = (project) => {
+  const files = proxy.listCache(proxyFolders().dirs(project).read);
+  return { ...proxyFolders().status(project), count: files.length, bytes: files.reduce((s, f) => s + f.size, 0) };
+};
 ipcMain.handle('media:proxy', async (_e, file, opts) => {
   try {
-    return await proxy.request(file, (p) => { if (win) win.webContents.send('proxy:progress', { file, p }); }, { all: !!(opts && opts.all) });
+    return await proxy.request(file, (p) => { if (win) win.webContents.send('proxy:progress', { file, p }); }, { all: !!(opts && opts.all), dirs: proxyFolders().dirs(opts && opts.project) });
   } catch (err) {
     return { error: err.message, cancelled: !!err.cancelled };
   }
 });
 ipcMain.handle('media:proxy-cancel', (_e, file) => proxy.cancel(file));
-ipcMain.handle('media:proxy-clear', () => proxy.clearCache());
+ipcMain.handle('media:proxy-clear', (_e, project) => proxy.clearCache(proxyFolders().dirs(project).read));
+ipcMain.handle('proxy-folder:status', (_e, project) => proxyStatus(project));
+ipcMain.handle('proxy-folder:mode', (_e, mode, project) => { proxyFolders().setMode(mode); return proxyStatus(project); });
+ipcMain.handle('proxy-folder:choose', async (_e, project) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Pasta dos proxies', properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Usar esta pasta' });
+  if (r.canceled) return null;
+  try { proxyFolders().setCustom(r.filePaths[0]); } catch (_) { return { error: 'O maincut não tem permissão para gravar nessa pasta. Escolha outra.' }; }
+  return proxyStatus(project);
+});
+ipcMain.handle('proxy-folder:open', (_e, project) => {
+  const dir = proxyFolders().target(project);
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { return 'Pasta indisponível.'; }
+  return shell.openPath(dir);
+});
 app.on('will-quit', () => proxy.cancel());
 
 ipcMain.handle('project:save', async (_e, json, filePath, saveAs) => {

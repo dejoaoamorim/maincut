@@ -510,3 +510,10 @@ textarea.text-input.small { min-height: 34px; }
 .kf-btn.on .dia { background: #f2c14e; border-color: #f2c14e; }
 .kf-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .kf-bar button { flex: none; }
+
+/* ---------- Configurações ---------- */
+.cf-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#settingsModal .hint { margin: 6px 0 0; }
+#settingsModal select { width: 100%; margin-top: 10px; }
+.cf-path { margin-top: 8px; padding: 7px 9px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.cf-btns { display: flex; gap: 8px; margin-top: 8px; }

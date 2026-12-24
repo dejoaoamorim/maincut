@@ -289,6 +289,7 @@
     snap: () => document.getElementById('snapToggle').click(),
     shortcuts: MC.openShortcuts,
     automation: () => MC.openAutomation(),
+    settings: () => MC.openSettings(),
     about: MC.openAbout,
   });
   document.addEventListener('keydown', (e) => {

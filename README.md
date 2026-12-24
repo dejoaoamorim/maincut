@@ -33,6 +33,7 @@
 - **Várias timelines por projeto** (abas): crie versões diferentes do mesmo material, por exemplo uma longa e uma curta, ou uma 16:9 e outra 9:16. Clique duas vezes para renomear; o botão direito abre Duplicar e Excluir.
 - **Prévia leve:** qualidade Total, Metade ou Um quarto, e relógio com o tempo do cursor e a duração total.
 - **Proxies automáticos:** vídeo 4K, HEVC ou 10 bits de celular, câmera lenta (acima de 60 fps) e Full HD com taxa muito alta ganham, em segundo plano, uma cópia leve (H.264 720p) que a prévia toca no lugar do original. O painel Mídia mostra o progresso, a caixa **Proxy** ao lado da qualidade liga e desliga, e a exportação sempre usa o arquivo original. As cópias ficam em cache e são feitas uma de cada vez.
+- **Configurações:** liga ou desliga a placa de vídeo na exportação e define onde os proxies ficam guardados (pasta do maincut, ao lado do projeto ou outra pasta), com o espaço ocupado e um botão para apagar.
 - **Projetos** `.maincut`: salvar, abrir, abrir com dois cliques e localizar arquivos que mudaram de pasta.
 
 ## Atalhos

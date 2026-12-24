@@ -100,7 +100,7 @@
     if (proxies[file]) return;
     const all = MC.state.proxyMode === 'all';
     const e = (proxies[file] = { state: 'checking', p: 0, file: null, all });
-    window.mc.proxy(file, { all }).then((r) => {
+    window.mc.proxy(file, { all, project: S.path }).then((r) => {
       if (proxies[file] !== e) return;
       if (r && r.path) { e.state = 'ready'; e.file = r.path; e.p = 1; }
       else if (r && r.skip) e.state = 'skip';
@@ -141,6 +141,15 @@
     }
     MC.emit('proxy');
     if (current === 'media') renderPanel();
+  };
+  /** Apaga as cópias guardadas. A prévia volta ao original antes, para nenhuma ficar em uso. */
+  MC.clearProxies = async () => {
+    window.mc.proxyCancel();
+    for (const k of Object.keys(proxies)) delete proxies[k];
+    MC.emit('proxy');
+    if (current === 'media') renderPanel();
+    await new Promise((r) => setTimeout(r, 300)); // tempo de a prévia soltar os arquivos
+    return window.mc.proxyClear(S.path);
   };
   function proxyBadge(m) {
     if (m.type !== 'video') return '';

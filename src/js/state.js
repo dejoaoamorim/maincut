@@ -51,6 +51,8 @@ MC.state = {
   useProxies: (() => { try { return localStorage.getItem('mc.useProxies') !== '0'; } catch (_) { return true; } })(),
   // 'auto': proxy só para vídeo pesado (4K, HEVC, 10 bits...); 'all': para qualquer vídeo
   proxyMode: (() => { try { return localStorage.getItem('mc.proxyMode') === 'all' ? 'all' : 'auto'; } catch (_) { return 'auto'; } })(),
+  // aceleração pela placa de vídeo na exportação (Configurações)
+  gpuExport: (() => { try { return localStorage.getItem('mc.gpuExport') !== '0'; } catch (_) { return true; } })(),
   previewQuality: (() => { try { return Number(localStorage.getItem('mc.previewQuality')) || 1; } catch (_) { return 1; } })(),
 };
 

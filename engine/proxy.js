@@ -5,7 +5,7 @@
  * Vídeo 4K, HEVC/10 bits de celular ou câmera lenta pesa demais para tocar e pular na prévia.
  * Para esses arquivos o app gera, em segundo plano, uma cópia leve (H.264 720p, quadro-chave
  * a cada meio segundo) e a prévia toca a cópia. A exportação sempre lê o arquivo original.
- * As cópias ficam em cache (pasta de trabalho do app) e são feitas uma de cada vez.
+ * As cópias ficam em cache (pasta escolhida em Configurações, ver proxy-folders.js) e são feitas uma de cada vez.
  */
 const path = require('path');
 const fs = require('fs');
@@ -14,7 +14,8 @@ const ff = require('./ffmpeg');
 const VERSION = 'v1';
 const SHORT_SIDE = 720; // lado menor da cópia
 const MAX_FPS = 60;
-const PROXY_DIR = path.join(ff.WORK_DIR, 'proxies');
+const PROXY_DIR = path.join(ff.WORK_DIR, 'proxies'); // pasta das versões até a 0.8.0; ainda vale quando ninguém informa outra
+const OWN_FILE = /^[0-9a-f]{16}\.mp4(\.part\.mp4)?$/; // nomes que o app cria (a pasta pode ter arquivos da pessoa)
 
 // codecs que o Chromium toca bem por software; o resto (HEVC, ProRes, DNxHD, MPEG-2...) ganha proxy
 const LIGHT_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
@@ -35,8 +36,28 @@ function proxyReason(info) {
   return null;
 }
 
-function proxyPath(file) {
-  return path.join(PROXY_DIR, ff.hashName(file, 'proxy-' + VERSION) + '.mp4');
+function proxyPath(file, dir = PROXY_DIR) {
+  return path.join(dir, ff.hashName(file, 'proxy-' + VERSION) + '.mp4');
+}
+
+/** Cópia pronta em alguma das pastas, ou null. A que estiver na pasta temporária antiga vai para a atual. */
+function findReady(file, dirs) {
+  const out = dirs.read.map((d) => proxyPath(file, d)).find((p) => fs.existsSync(p));
+  if (!out || !dirs.legacy.includes(path.dirname(out))) return out || null;
+  const dest = proxyPath(file, dirs.write[0]);
+  try {
+    fs.mkdirSync(dirs.write[0], { recursive: true });
+    fs.renameSync(out, dest);
+    return dest;
+  } catch (_) { return out; } // outro disco ou arquivo em uso: usa de onde está
+}
+
+/** Primeira pasta em que dá para gravar. */
+function writableDir(list) {
+  for (const d of list) {
+    try { fs.mkdirSync(d, { recursive: true }); fs.accessSync(d, fs.constants.W_OK); return d; } catch (_) { /* tenta a próxima */ }
+  }
+  throw new Error('Não foi possível gravar na pasta dos proxies.');
 }
 
 /** Argumentos do FFmpeg para gerar a cópia leve. */
@@ -77,12 +98,14 @@ function next() {
  *  - { path } quando a cópia está pronta (na hora, se já existe no cache);
  *  - { skip: true } se o arquivo não precisa de proxy.
  * onProgress(0..1) acompanha a geração.
+ * opts.dirs: pastas { write, read, legacy } de proxy-folders.js.
  * Com opts.all, gera a cópia para qualquer vídeo, mesmo os que já são leves (opção "Todos os vídeos").
  */
 const ALL_REASON = 'opção Proxy para todos os vídeos';
 async function request(file, onProgress, opts = {}) {
-  const out = proxyPath(file);
-  if (fs.existsSync(out)) return { path: out };
+  const dirs = opts.dirs || { write: [PROXY_DIR], read: [PROXY_DIR], legacy: [] };
+  const ready = findReady(file, dirs);
+  if (ready) return { path: ready };
   if (jobs.has(file)) {
     const j = jobs.get(file);
     if (onProgress) j.listeners.push(onProgress);
@@ -98,7 +121,8 @@ async function request(file, onProgress, opts = {}) {
   job.promise = new Promise((resolve, reject) => {
     job.start = () => {
       if (job.cancelled) { finish(); return reject(cancelError()); }
-      fs.mkdirSync(PROXY_DIR, { recursive: true });
+      let out;
+      try { out = proxyPath(file, writableDir(dirs.write)); } catch (err) { finish(); return reject(err); }
       const tmp = out + '.part.mp4';
       job.run = ff.runWithProgress(proxyArgs(file, tmp, info), info.duration, (p) => job.listeners.forEach((f) => f(p)));
       job.run.done
@@ -132,17 +156,29 @@ function cancel(file) {
   }
 }
 
-/** Apaga todas as cópias do cache (para liberar espaço). Retorna os bytes liberados. */
-function clearCache() {
+/** Cópias guardadas nas pastas: [{ file, size }]. Só os arquivos criados pelo app. */
+function listCache(dirs = [PROXY_DIR]) {
+  const out = [];
+  for (const d of dirs) {
+    let names = [];
+    try { names = fs.readdirSync(d); } catch (_) { /* pasta ainda não existe */ }
+    for (const n of names) {
+      if (!OWN_FILE.test(n)) continue;
+      const file = path.join(d, n);
+      try { out.push({ file, size: fs.statSync(file).size }); } catch (_) { /* sumiu agora */ }
+    }
+  }
+  return out;
+}
+
+/** Apaga as cópias guardadas (para liberar espaço). Retorna os bytes liberados. */
+function clearCache(dirs) {
   cancel();
   let bytes = 0;
-  try {
-    for (const n of fs.readdirSync(PROXY_DIR)) {
-      const p = path.join(PROXY_DIR, n);
-      try { bytes += fs.statSync(p).size; fs.rmSync(p, { force: true }); } catch (_) { /* em uso */ }
-    }
-  } catch (_) { /* pasta ainda não existe */ }
+  for (const { file, size } of listCache(dirs)) {
+    try { fs.rmSync(file, { force: true }); bytes += size; } catch (_) { /* em uso */ }
+  }
   return bytes;
 }
 
-module.exports = { ALL_REASON, proxyReason, proxyPath, proxyArgs, request, cancel, clearCache, PROXY_DIR };
+module.exports = { ALL_REASON, proxyReason, proxyPath, proxyArgs, request, cancel, listCache, clearCache, PROXY_DIR };

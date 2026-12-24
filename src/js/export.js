@@ -58,7 +58,8 @@
     stalled = stalled.filter((e) => e !== encoder).concat(bad ? encoder : []);
     try { localStorage.setItem(STALLED_KEY, JSON.stringify(stalled)); } catch (_) {}
   }
-  const resolvedEncoder = () => (opt.encoder === 'auto' ? (encoders || []).find((e) => !stalled.includes(e)) || 'libx264' : opt.encoder);
+  // com a aceleração desligada em Configurações, tudo sai pelo processador, sem perder a escolha guardada
+  const resolvedEncoder = () => (!S.gpuExport ? 'libx264' : opt.encoder === 'auto' ? (encoders || []).find((e) => !stalled.includes(e)) || 'libx264' : opt.encoder);
   const factorKey = (format, encoder) => format + '|' + (format === 'mp4' || format === 'mov' ? encoder : '');
   function rawEstimate(o = {}) {
     const { W, H } = MCEngine.outputSize(S.project.canvas, opt.res);
@@ -74,6 +75,30 @@
     factors[key] = factors[key] ? factors[key] * 0.6 + r * 0.4 : r;
     try { localStorage.setItem(FACTOR_KEY, JSON.stringify(factors)); } catch (_) {}
   }
+
+  /** Procura as placas de vídeo que funcionam (só quando a aceleração está ligada). */
+  async function detect() {
+    if (S.gpuExport && !encoders) encoders = await window.mc.encoders().catch(() => ['libx264']);
+  }
+  /** Aceleração pela placa de vídeo, para a janela de Configurações. */
+  const failed = new Set(); // deram erro nesta sessão e saíram da lista
+  MC.gpu = {
+    set(on) {
+      S.gpuExport = !!on;
+      try { localStorage.setItem('mc.gpuExport', on ? '1' : '0'); } catch (_) {}
+    },
+    async status() {
+      await detect();
+      const name = (e) => ENC_LABEL[e].replace('Placa de vídeo ', '');
+      const found = (encoders || []).filter((e) => e !== 'libx264');
+      return { ok: found.filter((e) => !stalled.includes(e)).map(name), bad: [...found.filter((e) => stalled.includes(e)), ...failed].map(name) };
+    },
+    /** Dá outra chance às placas que travaram ou falharam. */
+    retry() {
+      [...stalled].forEach((e) => markStalled(e, false));
+      if (failed.size) { encoders = [...failed, ...(encoders || ['libx264'])]; failed.clear(); }
+    },
+  };
 
   function rangeRow() {
     const r = MC.exportRange();
@@ -108,7 +133,8 @@
           <option value="leve" ${opt.quality === 'leve' ? 'selected' : ''}>Leve (WhatsApp)</option></select></div>
         <div class="row"><label>Quadros/s</label><select data-o="fps">
           ${[24, 25, 30, 60].map((v) => `<option value="${v}" ${opt.fps === v ? 'selected' : ''}>${v} fps</option>`).join('')}</select></div>
-        ${opt.format === 'webm' ? '' : `<div class="row"><label>Processar com</label><select data-o="encoder">
+        ${opt.format === 'webm' ? '' : !S.gpuExport ? `<div class="row"><label>Processar com</label><select disabled id="encOff"><option>Processador</option></select></div>
+        <p class="hint">A placa de vídeo está desligada em Configurações.</p>` : `<div class="row"><label>Processar com</label><select data-o="encoder">
           <option value="auto" ${opt.encoder === 'auto' ? 'selected' : ''}>Automático (mais rápido disponível)</option>${encOpts}</select></div>`}`}
         <p class="hint">${S.project.timelines && S.project.timelines.length > 1 ? `Exporta a timeline <b>${MC.escape(MC.activeTimelineName())}</b>. ` : ''}Duração: ${MC.fmtTime(exportDuration())}. <span title="Estimativa: o tamanho real depende do conteúdo do vídeo e fica mais preciso a cada exportação.">Tamanho estimado: <b id="estLbl">${estimateLabel()}</b>.</span> Sem marca d'água.</p>
       </div>
@@ -191,7 +217,7 @@
       if (res.stalled) {
         markStalled(encoder, true);
         try { localStorage.setItem('mc.export', JSON.stringify(opt)); } catch (_) {}
-      } else encoders = (encoders || []).filter((e) => e !== encoder);
+      } else { encoders = (encoders || []).filter((e) => e !== encoder); failed.add(encoder); }
       return runRetry(job);
     }
     if (!res.error && stalled.includes(encoder)) markStalled(encoder, false); // voltou a funcionar (driver novo)
@@ -270,7 +296,7 @@
   /** Exporta direto para um arquivo, com as opções dadas (usado pela Automação). Respeita o trecho marcado. */
   MC.exportTo = async (output, o, wholeTimeline = false) => {
     if (!S.project.clips.length) return { error: 'A timeline está vazia.' };
-    if (!encoders) encoders = await window.mc.encoders().catch(() => ['libx264']);
+    await detect();
     const keep = { ...opt };
     whole = wholeTimeline;
     Object.assign(opt, o || {});
@@ -280,9 +306,9 @@
   MC.openExport = async () => {
     whole = false;
     if (!S.project.clips.length) { MC.toast('Adicione algo à timeline antes de exportar.'); return; }
-    if (!encoders) {
+    if (S.gpuExport && !encoders) {
       form();
-      encoders = await window.mc.encoders().catch(() => ['libx264']);
+      await detect();
       if (!root.innerHTML) return; // a janela foi fechada enquanto testava as placas
     }
     form();
