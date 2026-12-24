@@ -129,6 +129,26 @@ app.on('browser-window-created', (_e, win) => {
       await js(`MC.undo()`); await wait(100);
       ok('desfazer devolve o clipe', near(await startOf(A), 0) && near(await startOf(C), 2.5));
 
+      // trilha com vários clipes depois do buraco (e outra trilha por cima): todos os da trilha andam, os da outra ficam
+      {
+        const ids = await layout([0, 2.5, 5, 7.5, 10]);
+        const other = await js(`(() => { const m = MC.state.project.media.find(m => m.type === 'video'); let v2; MC.edit((p) => { v2 = MC.addTrack(p, 'video'); }); const c = MC.addMediaToTimeline(m, 6, v2.id); MC.edit(() => { c.length = 1.5; }); return c.id; })()`);
+        await wait(400);
+        const lb = await laneBox('Vídeo 1');
+        await rightClick(await xAt(2), lb.mid);
+        await clickMenu('/Fechar espaço/');
+        const st = [];
+        for (const id of ids) st.push(await startOf(id));
+        ok('fechar espaço leva todos os clipes seguintes da trilha', near(st[0], 0) && near(st[1], 1.5) && near(st[2], 4) && near(st[3], 6.5) && near(st[4], 9), st.join(', '));
+        ok('a outra trilha fica parada', near(await startOf(other), 6), String(await startOf(other)));
+        await shot('01b-varios-clipes.png');
+        // apagar o primeiro clipe com ripple: a trilha inteira anda
+        await js(`(() => { MC.state.selection = new Set([MC.state.project.clips.find(c => c.start === 0 && c.type === 'video').id]); MC.emit('selection'); MC.rippleDeleteSelected(); })()`);
+        const st2 = [];
+        for (const id of ids.slice(1)) st2.push(await startOf(id));
+        ok('excluir e fechar espaço leva a trilha inteira', near(st2[0], 0) && near(st2[1], 2.5) && near(st2[2], 5) && near(st2[3], 7.5), st2.join(', '));
+      }
+
       // ---------- vários clipes da mesma trilha sobem juntos (cria o Vídeo 2) ----------
       [A, B, C] = await layout([0, 2.5, 5]);
       await wait(400);
