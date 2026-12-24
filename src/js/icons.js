@@ -59,6 +59,8 @@ window.MC_ICONS = {
   smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/>',
   arrowUp: '<path d="m18 15-6-6-6 6"/>',
   arrowDown: '<path d="m6 9 6 6 6-6"/>',
+  collapseV: '<path d="m7 3 5 5 5-5"/><path d="M4 12h16"/><path d="m7 21 5-5 5 5"/>',
+  expandV: '<path d="m7 8 5-5 5 5"/><path d="M4 12h16"/><path d="m7 16 5 5 5-5"/>',
   group: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="6" height="5" rx="1"/><rect x="11" y="12" width="6" height="5" rx="1"/>',
   alignLeft: '<path d="M3 6h18M3 12h12M3 18h16"/>',
   alignCenter: '<path d="M3 6h18M6 12h12M4 18h16"/>',
