@@ -17,6 +17,14 @@ try { if (!FFPROBE) FFPROBE = fixAsar(require('ffprobe-static').path); } catch (
 FFMPEG = FFMPEG || 'ffmpeg';
 FFPROBE = FFPROBE || 'ffprobe';
 
+/**
+ * FFmpeg mínimo só com o gravador H.264 da NVIDIA, para drivers antigos (471.41 em diante). O FFmpeg
+ * acima exige o driver 531.61, que não existe para placas Kepler (GT 740…). Ver native/nvenc-antigo.
+ */
+const NVENC_OLD = process.env.MAINCUT_NVENC_OLD || (process.platform === 'win32'
+  && [process.resourcesPath && path.join(process.resourcesPath, 'nvenc-antigo'), path.join(__dirname, '..', 'bin', 'nvenc-antigo')]
+    .filter(Boolean).map((d) => path.join(d, 'maincut-nvenc-antigo.exe')).find((f) => fs.existsSync(f))) || null;
+
 const WORK_DIR = path.join(os.tmpdir(), 'maincut');
 fs.mkdirSync(WORK_DIR, { recursive: true });
 
@@ -158,10 +166,18 @@ async function detectEncoders() {
   if (encoderCache) return encoderCache;
   const { videoEncoderArgs } = require('./exportBuilder');
   const found = ['libx264'];
+  const works = (bin, enc) => run(bin, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=2', ...videoEncoderArgs(enc, 'alta'), '-pix_fmt', 'yuv420p', '-f', 'null', '-'], { timeout: 15000 });
   for (const enc of ['h264_nvenc', 'h264_qsv', 'h264_amf']) {
     try {
-      await run(FFMPEG, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=2', ...videoEncoderArgs(enc, 'alta'), '-pix_fmt', 'yuv420p', '-f', 'null', '-'], { timeout: 15000 });
+      await works(FFMPEG, enc);
       found.unshift(enc);
+    } catch (_) { /* não disponível */ }
+  }
+  // NVIDIA que o FFmpeg recusou: tenta pelo programa para drivers antigos (as outras placas têm preferência)
+  if (NVENC_OLD && !found.includes('h264_nvenc')) {
+    try {
+      await works(NVENC_OLD, 'h264_nvenc_old');
+      found.splice(found.length - 1, 0, 'h264_nvenc_old');
     } catch (_) { /* não disponível */ }
   }
   encoderCache = found;
@@ -176,11 +192,22 @@ async function detectEncoders() {
  * O erro sai com `stalled: true`, para quem chamou tentar de novo pelo processador.
  * opts.onFinalizing: chamado quando os quadros acabaram e o MP4 está só sendo reorganizado
  * (faststart); num disco lento isso demora, mas não é travamento.
+ * opts.feed: argumentos de um FFmpeg que desenha os quadros e os entrega na entrada deste. Se ele
+ * falhar no meio, o vídeo sairia cortado sem erro nenhum, então a falha dele também conta.
  */
 const STALL_END_S = Number(process.env.MAINCUT_STALL_S) || 30; // parado já no fim do vídeo
 const STALL_MID_S = Math.max(180, STALL_END_S); // no meio, um efeito pesado pode demorar de verdade
-function runWithProgress(args, total, onProgress, { watchdog = false, onFinalizing, bin = FFMPEG } = {}) {
+function runWithProgress(args, total, onProgress, { watchdog = false, onFinalizing, bin = FFMPEG, feed = null } = {}) {
   const child = spawn(bin, args, { windowsHide: true });
+  const feeder = feed && spawn(FFMPEG, feed, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let feedErr = '';
+  const fed = !feeder ? Promise.resolve(0) : new Promise((resolve) => {
+    feeder.stderr.on('data', (d) => { feedErr = (feedErr + d).slice(-100000); });
+    feeder.on('error', (err) => { feedErr += err.message; child.stdin.end(); resolve(-1); });
+    feeder.on('close', resolve);
+    child.stdin.on('error', () => {}); // quem grava parou antes: o erro dele é o que interessa
+    feeder.stdout.pipe(child.stdin);
+  });
   let stderr = '';
   let buf = '';
   let stopped = null; // 'cancelled' | 'stalled'
@@ -222,6 +249,7 @@ function runWithProgress(args, total, onProgress, { watchdog = false, onFinalizi
     const finish = (code, err) => {
       clearInterval(timer);
       clearTimeout(killTimer);
+      if (feeder && (code !== 0 || stopped)) { try { feeder.kill('SIGKILL'); } catch (_) { /* já terminou */ } }
       if (code === 0 && !stopped) return resolve();
       const e = err || new Error(stopped === 'cancelled' ? 'Exportação cancelada.'
         : stopped === 'stalled' ? 'A exportação parou de avançar.' : 'O FFmpeg encontrou um erro.');
@@ -238,7 +266,12 @@ function runWithProgress(args, total, onProgress, { watchdog = false, onFinalizi
       killTimer = setTimeout(() => finish(null), 5000);
     };
     child.on('error', (err) => finish(null, err));
-    child.on('close', (code) => finish(code));
+    child.on('close', async (code) => {
+      if (code !== 0 || stopped) return finish(code);
+      const c = await fed;
+      if (c !== 0) stderr = feedErr;
+      finish(c);
+    });
   });
   return { done, cancel: () => stop('cancelled') };
 }
@@ -349,4 +382,4 @@ async function extractAudio(file, inPoint, length, out, format) {
   return out;
 }
 
-module.exports = { FFMPEG, FFPROBE, WORK_DIR, hashName, probe, thumbStrip, waveform, peaks, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };
+module.exports = { FFMPEG, FFPROBE, NVENC_OLD, WORK_DIR, hashName, probe, thumbStrip, waveform, peaks, detectEncoders, runWithProgress, extractAudio, denoisePreview, processedAudio, gifToVideo, separate, separationReady, modelDir };

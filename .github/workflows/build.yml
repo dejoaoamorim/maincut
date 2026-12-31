@@ -14,7 +14,27 @@ permissions:
   contents: write
 
 jobs:
+  # FFmpeg mínimo para placas NVIDIA antigas (driver 47x), compilado do código oficial: native/nvenc-antigo
+  nvenc-antigo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix nasm pkgconf make
+          native/nvenc-antigo/compilar.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvenc-antigo
+          path: bin/nvenc-antigo/maincut-nvenc-antigo.exe
+          if-no-files-found: error
+          retention-days: 30
+
   windows:
+    needs: nvenc-antigo
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +75,12 @@ jobs:
         shell: bash
         run: npm run models
 
+      - name: Pegar o programa para placas NVIDIA antigas
+        uses: actions/download-artifact@v4
+        with:
+          name: nvenc-antigo
+          path: bin/nvenc-antigo
+
       - name: Testar motor de exportação
         run: npm test
 
@@ -62,6 +88,10 @@ jobs:
         run: npx electron-builder --win nsis --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Conferir o que foi no instalador
+        shell: bash
+        run: test -f dist/win-unpacked/resources/nvenc-antigo/maincut-nvenc-antigo.exe
 
       - name: Conferir a versão do instalador
         if: env.VERSAO != ''
@@ -77,7 +107,7 @@ jobs:
           path: dist/*.exe
           retention-days: 30
 
-      # GPLv3: o instalador leva o ffmpeg.exe e o ffprobe.exe, então o código-fonte deles
+      # GPLv3: o instalador leva o ffmpeg.exe, o ffprobe.exe e o maincut-nvenc-antigo.exe, então o código-fonte deles
       # vai na mesma página de versões. A versão é lida dos próprios binários.
       - name: Juntar o código-fonte do FFmpeg (GPL)
         if: startsWith(github.ref, 'refs/tags/v') || inputs.versao != ''
@@ -87,14 +117,15 @@ jobs:
           mkdir -p dist-fonte
           info=dist-fonte/ffmpeg-LEIA-ME.txt
           {
-            echo "O maincut chama o FFmpeg e o FFprobe como programas separados. Os dois são distribuídos"
+            echo "O maincut chama o FFmpeg e o FFprobe como programas separados. Eles são distribuídos"
             echo "sob a GNU GPL versão 3, sem alteração, e o código-fonte deles está nesta mesma página."
             echo "As bibliotecas embutidas em cada binário aparecem na linha 'configuration' abaixo."
             echo "Binário do FFmpeg: https://www.gyan.dev/ffmpeg/builds/ (via ffmpeg-static)"
+            echo "Binário para placas NVIDIA antigas: compilado do mesmo código do FFmpeg por native/nvenc-antigo/compilar.sh, no código-fonte do maincut desta versão"
             echo "Binário do FFprobe: via ffprobe-static (https://github.com/joshwnj/ffprobe-static)"
             echo
           } > "$info"
-          for bin in node_modules/ffmpeg-static/ffmpeg.exe node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe; do
+          for bin in node_modules/ffmpeg-static/ffmpeg.exe bin/nvenc-antigo/maincut-nvenc-antigo.exe node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe; do
             out=$("$bin" -hide_banner -version 2>&1 || true)
             printf '== %s ==\n%s\n\n' "$(basename "$bin")" "$out" >> "$info"
             ver=$(printf '%s\n' "$out" | sed -nE '1s/^ff[a-z]+ version n?([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')

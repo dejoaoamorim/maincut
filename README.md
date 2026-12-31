@@ -77,6 +77,7 @@ npm run dist       # gera o instalador em dist/ (no Windows)
 
 - **Electron**: a janela e a interface (HTML, CSS e JavaScript puro, sem framework).
 - **FFmpeg** embutido (`ffmpeg-static` e `ffprobe-static`): leitura dos arquivos, miniaturas, forma de onda e exportação.
+- **Placas NVIDIA antigas** (GT 740, GTX 650…): o FFmpeg embutido exige um driver que não existe para elas, então a imagem é gravada por um FFmpeg mínimo, `native/nvenc-antigo`, compilado no Actions (no Linux: `native/nvenc-antigo/compilar.sh`). Sem ele, o app funciona igual, só não usa essas placas.
 - `engine/effects.js` guarda a matemática dos efeitos. A prévia usa essas contas num shader WebGL (`src/js/fxgl.js`) e a exportação, nos filtros do FFmpeg.
 - `engine/proxy.js` decide quais vídeos ganham proxy, gera as cópias leves numa fila e guarda em cache. Só a prévia usa as cópias (`MC.previewPath`).
 - `engine/transitions.js` escreve as transições e as animações de imagem como expressões do FFmpeg. A exportação usa essas expressões nos filtros e a prévia calcula as mesmas expressões, então a transição sai igual ao que aparece na tela.

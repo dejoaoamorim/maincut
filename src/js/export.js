@@ -5,6 +5,7 @@
   const root = document.getElementById('modalRoot');
   const ENC_LABEL = {
     h264_nvenc: 'Placa de vídeo NVIDIA',
+    h264_nvenc_old: 'Placa de vídeo NVIDIA (modelo antigo)',
     h264_qsv: 'Placa de vídeo Intel',
     h264_amf: 'Placa de vídeo AMD',
     libx264: 'Processador (compatível com tudo)',

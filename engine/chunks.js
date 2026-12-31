@@ -140,6 +140,8 @@ function splitAudio(clips, max = MAX_AUDIO) {
 /** Precisa ser em partes? (com poucos clipes, um comando só é mais simples e igualmente rápido) */
 function needsParts(project, opts) {
   const audioOnly = opts.format === 'mp3' || opts.format === 'wav';
+  // a placa NVIDIA antiga grava só a imagem, num programa à parte; o som entra na emenda
+  if (opts.encoder === 'h264_nvenc_old' && !audioOnly && opts.format !== 'webm') return true;
   const light = new Set(subtitleTracks(project, opts.textFiles).map((t) => t.id));
   return (!audioOnly && visualClips(project).filter((c) => !light.has(c.trackId)).length > MAX_CLIPS) || soundClips(project).length > MAX_AUDIO;
 }
@@ -159,7 +161,7 @@ function exportProject(project, opts, dir, { onProgress = () => {}, onFinalizing
   const running = new Set();
   let failure = null;
   const stopAll = () => { for (const j of running) j.cancel(); };
-  const gpu = /^h264_(nvenc|qsv|amf)$/.test(opts.encoder || '');
+  const gpu = /^h264_(nvenc|nvenc_old|qsv|amf)$/.test(opts.encoder || '');
   let serial = 0;
   async function ffmpeg(args, total, progress, extra = {}) {
     if (failure) throw failure;
@@ -174,7 +176,8 @@ function exportProject(project, opts, dir, { onProgress = () => {}, onFinalizing
     const filterFile = path.join(dir, `filtro-${serial++}.txt`);
     const b = buildExport(prj, { ...o, filterFile });
     fs.writeFileSync(filterFile, b.filter, 'utf8');
-    await ffmpeg(b.args, b.total, progress, extra);
+    if (b.encode) await ffmpeg(b.encode, b.total, progress, { ...extra, bin: ff.NVENC_OLD, feed: b.args });
+    else await ffmpeg(b.args, b.total, progress, extra);
   }
 
   async function whole() {

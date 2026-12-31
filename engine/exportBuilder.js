@@ -412,6 +412,12 @@ function buildExport(project, opts) {
     args.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', '32', '-b:v', '0');
     args.push('-pix_fmt', 'yuv420p', '-r', String(fps));
     if (!videoOnly) args.push(...outputArgs(format));
+  } else if (videoOnly && opts.encoder === 'h264_nvenc_old') {
+    // placa NVIDIA antiga: este FFmpeg só desenha os quadros e entrega sem compressão ao que sabe usá-la
+    args.push('-pix_fmt', 'yuv420p', '-r', String(fps), '-c:v', 'rawvideo', '-f', 'nut', 'pipe:1');
+    const encode = ['-hide_banner', '-y', '-nostdin', '-f', 'nut', '-i', 'pipe:0', ...videoEncoderArgs(opts.encoder, opts.quality || 'alta'),
+      '-pix_fmt', 'yuv420p', '-r', String(fps), '-video_track_timescale', '90000', '-f', 'mp4', '-progress', 'pipe:1', '-nostats', opts.output || 'OUTPUT'];
+    return { args, encode, filter, total: length };
   } else {
     args.push(...videoEncoderArgs(opts.encoder || 'libx264', opts.quality || 'alta'));
     // com granulação, o x264 é ajustado para não alisar o grão
@@ -475,6 +481,7 @@ function videoEncoderArgs(encoder, quality) {
   const q = { alta: 0, media: 1, leve: 2 }[quality] ?? 0;
   switch (encoder) {
     case 'h264_nvenc':
+    case 'h264_nvenc_old': // o mesmo gravador, no programa para drivers antigos (engine/ffmpeg.js)
       return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', String([21, 25, 29][q]), '-b:v', '0'];
     case 'h264_qsv':
       return ['-c:v', 'h264_qsv', '-preset', 'faster', '-global_quality', String([22, 26, 30][q])];
@@ -498,7 +505,7 @@ function estimateSize({ W, H, fps = 30, format = 'mp4', quality = 'alta', encode
     // kbps em 1080p a 30 fps; a taxa cresce menos que o número de pixels
     const base = format === 'webm' ? 3000 : ({ alta: 5000, media: 3200, leve: 2000 }[quality] || 5000);
     const px = Math.max(1, (W || 1920) * (H || 1080)) / (1920 * 1080);
-    const enc = format === 'webm' ? 1 : ({ h264_nvenc: 1.3, h264_qsv: 1.2, h264_amf: 1.3 }[encoder] || 1);
+    const enc = format === 'webm' ? 1 : ({ h264_nvenc: 1.3, h264_nvenc_old: 1.3, h264_qsv: 1.2, h264_amf: 1.3 }[encoder] || 1);
     videoKbps = base * Math.pow(px, 0.75) * Math.pow((fps || 30) / 30, 0.5) * enc * (factor > 0 ? factor : 1);
   }
   return Math.round(((videoKbps + audioKbps) * 1000 / 8) * secs * 1.01); // +1% do contêiner

@@ -1,5 +1,8 @@
 **Instalação:** baixe o `maincut-Setup-*.exe` abaixo e dê dois cliques. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+**Novidades da 0.8.6**
+- Placas NVIDIA antigas, como a GT 740 e a GTX 650: o maincut passa a tentar usá-las na exportação, com o driver 471.41 ou mais novo. Em Configurações e em "Processar com", elas aparecem como "NVIDIA (modelo antigo)". Se a placa falhar, a exportação termina sozinha pelo processador. Ainda não foi testado numa placa dessas: se você tem uma, conte se funcionou
+
 **Novidades da 0.8.5**
 - Exportação de timelines grandes: projetos com dezenas ou centenas de clipes não ficam mais parados em 99%. O maincut abria todos os arquivos de uma vez e a memória do computador acabava; agora exporta poucos clipes por vez, com a placa de vídeo ou o processador, e junta tudo no fim sem perder qualidade
 - A placa de vídeo que tinha sido marcada como "parou de responder" por causa disso volta a ser usada no Automático

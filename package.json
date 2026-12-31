@@ -1,7 +1,7 @@
 {
   "name": "maincut",
   "productName": "maincut",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "description": "maincut — editor de vídeo rápido e intuitivo para Windows",
   "main": "main.js",
   "author": "João Amorim",
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/export.test.js && node test/export-stall.test.js && node test/chunks.test.js && node test/transitions.test.js && node test/keyframes.test.js && node test/range.test.js && node test/reverse.test.js && node test/stabilize.test.js && node test/smooth.test.js && node test/size-estimate.test.js && node test/subtitles.test.js && node test/autosave.test.js && node test/proxy.test.js && node test/proxy-folders.test.js && node test/automation.test.js",
+    "test": "node test/export.test.js && node test/export-stall.test.js && node test/chunks.test.js && node test/nvenc-antigo.test.js && node test/transitions.test.js && node test/keyframes.test.js && node test/range.test.js && node test/reverse.test.js && node test/stabilize.test.js && node test/smooth.test.js && node test/size-estimate.test.js && node test/subtitles.test.js && node test/autosave.test.js && node test/proxy.test.js && node test/proxy-folders.test.js && node test/automation.test.js",
     "dist": "electron-builder --win nsis --x64",
     "dist:dir": "electron-builder --win dir --x64",
     "models": "node scripts/get-models.js",
@@ -77,6 +77,13 @@
       "language": "1046"
     },
     "extraResources": [
+      {
+        "from": "bin/nvenc-antigo",
+        "to": "nvenc-antigo",
+        "filter": [
+          "*.exe"
+        ]
+      },
       {
         "from": "models/spleeter",
         "to": "models/spleeter",
